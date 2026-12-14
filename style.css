@@ -332,7 +332,7 @@ body {
   border-bottom: 1px solid var(--border);
 }
 .notice[hidden] { display: none; }
-#conflict { position: static; flex-shrink: 0; }
+#conflict, #about-notice { position: static; flex-shrink: 0; }
 .markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 {
   line-height: 1.25;
   margin: 1.6em 0 0.6em;

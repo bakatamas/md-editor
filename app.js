@@ -17,6 +17,7 @@ const scroller = $('scroller');
 const tabsEl = $('tabs');
 const noticeEl = $('notice');
 const conflictEl = $('conflict');
+const aboutNoticeEl = $('about-notice');
 const layoutEl = $('layout');
 const editorPane = $('editor-pane');
 const editor = $('editor');
@@ -723,7 +724,8 @@ function renderTabs() {
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', String(t === active));
     tab.title = t.name + (t.unavailable ? ' (file unavailable, showing the last version)' : '')
-      + (t.dirty ? ' (unsaved changes)' : '') + (t.untitled ? ' (new document, kept in the app until saved as a file)' : '');
+      + (t.dirty ? ' (unsaved changes)' : '') + (t.untitled ? ' (new document, kept in the app until saved as a file)' : '')
+      + (t.aboutEdited ? ' (your edited copy; no longer updated with the app)' : '');
     tab.tabIndex = 0;
     tab.dataset.id = t.id;
     tab.addEventListener('click', (e) => {
@@ -838,6 +840,7 @@ tabsEl.addEventListener('wheel', (e) => {
 function updateNotice() {
   noticeEl.hidden = !(active && active.needsPermission);
   conflictEl.hidden = !(active && active.conflict);
+  aboutNoticeEl.hidden = !(active && isAboutTab(active) && active.aboutEdited);
 }
 
 function updateTitle() {
@@ -867,6 +870,7 @@ function closeTab(tab) {
   if (i < 0) return;
   if (tab.dirty && !confirm(`${tab.name} has unsaved changes. Close it anyway and lose them?`)) return;
   if (tab.untitled && tab.text.trim() && !confirm(`${tab.name} was never saved as a file. Close it and delete it?`)) return;
+  if (tab.aboutEdited && !confirm('Close the about page and lose your edits to it?')) return;
   tabs.splice(i, 1);
   if (tab === editorTab) editorTab = null;
   if (tab === active) {
@@ -1157,7 +1161,7 @@ function saveNow() {
   const data = {
     active: tabs.indexOf(active),
     tabs: tabs.map((t) => ({ name: t.name, text: t.text, handle: t.handle, lastModified: t.lastModified, size: t.size,
-      scrollTop: t.scrollTop, builtin: t.builtin, editing: t.editing, untitled: t.untitled, dirty: t.dirty,
+      scrollTop: t.scrollTop, builtin: t.builtin, aboutEdited: t.aboutEdited, editing: t.editing, untitled: t.untitled, dirty: t.dirty,
       baseText: t.dirty ? t.baseText : null, crlf: t.crlf, spellcheck: t.spellcheck, lang: t.lang,
       editorScroll: t.editorScroll, selStart: t.selStart, selEnd: t.selEnd })),
   };
@@ -1198,22 +1202,28 @@ function isFirstVisit(session) {
   return session === undefined && !recent.length;
 }
 
-// Opens about.md, or switches to its tab if it's already open. The text is always fetched fresh,
-// so a tab restored from an old session picks up an updated about.md too. The tab is marked
-// `builtin` (and saved that way), so a user's own file called about.md is never mistaken for it.
+// Opens about.md, or switches to its tab if it's already open. The text is fetched fresh, so a tab
+// restored from an old session picks up an updated about.md too, unless the user has edited it
+// (`aboutEdited`): then their version is kept, and the #about-notice bar offers the original back.
+// The tab is marked `builtin` (and saved that way), so a user's own file called about.md is never
+// mistaken for it.
 const isAboutTab = (t) => t.builtin === 'about';
+
+async function fetchAbout() {
+  const res = await fetch(ABOUT_URL);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.text();
+}
 
 async function openAbout() {
   try {
-    const res = await fetch(ABOUT_URL);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const text = await res.text();
     const tab = tabs.find(isAboutTab);
+    const text = tab && tab.aboutEdited ? null : await fetchAbout();
     if (tab) {
-      if (tab.text !== text) {
-        tab.text = text;
+      if (text !== null && tab.text !== text.replace(/\r\n?/g, '\n')) {
+        setTabText(tab, text);
         tab.size = text.length;
-        if (tab === active) render(text, scroller.scrollTop);
+        if (tab === active) render(tab.text, scroller.scrollTop);
       }
       activate(tab);
       saveSession();
@@ -1348,7 +1358,7 @@ let renderTimer = 0;
 const RENDER_DELAY = 200;   // ms after the last keystroke before the preview is re-rendered
 const defaultLang = /^hu\b/i.test(navigator.language || '') ? 'hu' : 'en';
 
-const isEditable = (tab) => !!tab && !isAboutTab(tab);
+const isEditable = (tab) => !!tab;
 const editorShown = () => !!(active && active.editing && editorTab === active && !editorPane.hidden);
 
 // Read from disk: line ends are normalized to \n (as a textarea would), and remembered for saving
@@ -1398,7 +1408,7 @@ function applyEditor() {
   const on = !!(tab && tab.editing && isEditable(tab));
   editBtn.hidden = !tab;
   editBtn.disabled = !isEditable(tab);
-  editBtn.title = isEditable(tab) ? 'Show or hide the editor (Ctrl+E)' : 'The about page can’t be edited';
+  editBtn.title = 'Show or hide the editor (Ctrl+E)';
   editBtn.setAttribute('aria-pressed', String(on));
   if (on && editorTab !== tab) loadEditor(tab);
   editorPane.hidden = !on;
@@ -1445,7 +1455,9 @@ editor.addEventListener('input', () => {
   const tab = editorTab;
   if (!tab) return;
   undoHistory(tab).lastPos = editor.selectionStart;
-  if (!tab.untitled && !tab.dirty) tab.baseText = tab.text;
+  if (isAboutTab(tab)) {
+    if (!tab.aboutEdited) { tab.aboutEdited = true; updateNotice(); renderTabs(); }
+  } else if (!tab.untitled && !tab.dirty) tab.baseText = tab.text;
   tab.text = editor.value;
   updateDirty(tab);
   editorTextChanged();
@@ -1456,7 +1468,7 @@ editor.addEventListener('input', () => {
 
 function updateDirty(tab) {
   const was = !!tab.dirty;
-  tab.dirty = !tab.untitled && tab.baseText != null && tab.text !== tab.baseText;
+  tab.dirty = !tab.untitled && !isAboutTab(tab) && tab.baseText != null && tab.text !== tab.baseText;
   if (!tab.dirty) tab.baseText = null;
   if (was !== tab.dirty) renderTabs();
 }
@@ -1873,7 +1885,7 @@ async function writeTab(tab, handle) {
 
 async function saveTab(tab, as) {
   if (!tab || tab.saving) return;
-  if (!isEditable(tab)) { toast('The about page can’t be saved'); return; }
+  if (!isEditable(tab)) return;
   if (as || !tab.handle) { await saveTabAs(tab); return; }
   tab.saving = true;
   try {
@@ -1923,6 +1935,9 @@ async function saveTabAs(tab) {
     }
     tab.handle = handle;
     tab.name = handle.name;
+    // An about page saved as a file is an ordinary file from now on; ⓘ opens a fresh about page
+    delete tab.builtin;
+    tab.aboutEdited = false;
     addRecent(handle);
     renderTabs();
     updateTitle();
@@ -1935,6 +1950,28 @@ async function saveTabAs(tab) {
     tab.saving = false;
   }
 }
+
+// The about page was edited: bring back the app's current version (an undo step, like any reload)
+$('about-restore').addEventListener('click', async () => {
+  const tab = active;
+  if (!tab || !isAboutTab(tab)) return;
+  let text;
+  try {
+    text = await fetchAbout();
+  } catch (e) {
+    toast('Could not load the about page');
+    return;
+  }
+  undoHistory(tab); // so the restore can be undone even if the tab was never typed in here
+  setTabText(tab, text);
+  tab.size = text.length;
+  tab.aboutEdited = false;
+  render(tab.text, scroller.scrollTop);
+  updateNotice();
+  renderTabs();
+  saveSession();
+  focusDocument();
+});
 
 // The file changed on disk while there were unsaved edits
 $('conflict-reload').addEventListener('click', async () => {

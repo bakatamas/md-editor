@@ -55,6 +55,8 @@ reopen it any time with the **ⓘ** button at the top right.
 - **Saving**: <kbd>Ctrl</kbd> <kbd>S</kbd> or the **Save** button writes a file you opened back to disk; the first time,
   the browser asks for permission. A new document asks where to save it. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd>
   saves under a new name. Files are only written when you save, never automatically, and keep their line endings.
+- **This about page** can be edited too. Your version is kept and no longer updates with the app; a bar above it
+  offers **Restore the original**.
 - **New documents** live in the app until you save them as a file: they're kept automatically and come back
   next time.
 - **Changed on disk**: a file without unsaved changes reloads by itself. If you have unsaved edits, a bar asks
