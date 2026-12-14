@@ -605,8 +605,8 @@ function addCopyButton(pre) {
   wrap.append(pre, btn);
 }
 
-// Rendered diagrams by theme and source. Re-rendering while typing reuses them, so unchanged diagrams
-// don't flicker through their source text on every keystroke.
+// Rendered diagrams by theme and source. A re-render (typing, auto-refresh, extensions loading) reuses
+// them, so unchanged diagrams don't flicker through their source text.
 const mermaidCache = new Map();
 const MERMAID_CACHE_MAX = 50;
 const mermaidKey = (src) => (isDark() ? 'd' : 'l') + '\n' + src;
@@ -743,10 +743,13 @@ function renderTabs() {
     tab.className = 'tab' + (t === active ? ' active' : '') + (t.unavailable ? ' unavailable' : '') + (t.dirty ? ' dirty' : '');
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', String(t === active));
+    tab.setAttribute('aria-controls', 'scroller');
     tab.title = t.name + (t.unavailable ? ' (file unavailable, showing the last version)' : '')
       + (t.dirty ? ' (unsaved changes)' : '') + (t.untitled ? ' (new document, kept in the app until saved as a file)' : '')
       + (t.aboutEdited ? ' (your edited copy; no longer updated with the app)' : '');
-    tab.tabIndex = 0;
+    tab.setAttribute('aria-label', tab.title);
+    // One Tab stop for the strip (the active tab); the arrow keys move between tabs, Enter opens one
+    tab.tabIndex = t === active ? 0 : -1;
     tab.dataset.id = t.id;
     tab.addEventListener('click', (e) => {
       activate(t);
@@ -757,6 +760,7 @@ function renderTabs() {
       if (e.target !== tab || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(t); }
       else if (e.key === 'Delete') { e.preventDefault(); closeTab(t); }
+      else if (moveTabFocus(tab, e.key)) e.preventDefault();
     });
     tab.draggable = true;
     tab.addEventListener('dragstart', (e) => {
@@ -779,7 +783,9 @@ function renderTabs() {
     close.type = 'button';
     close.className = 'tab-close';
     close.title = 'Close (Ctrl+W)';
-    close.setAttribute('aria-label', 'Close ' + t.name);
+    // For the mouse only: a button inside a tab would be a control inside a control. Keyboard users press Delete.
+    close.tabIndex = -1;
+    close.setAttribute('aria-hidden', 'true');
     close.textContent = '×';
     close.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -796,6 +802,19 @@ function renderTabs() {
     const target = tabsEl.querySelector(`.tab[data-id="${focusedId}"]`) || tabsEl.querySelector('.tab.active');
     (target || $('open-btn')).focus({ preventScroll: true });
   }
+}
+
+// Arrow keys, Home and End move the focus along the tab strip; returns whether the key was one of them
+function moveTabFocus(from, key) {
+  const all = [...tabsEl.querySelectorAll('.tab')];
+  const i = all.indexOf(from);
+  const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[key];
+  if (j === undefined) return false;
+  const to = all[(j + all.length) % all.length];
+  from.tabIndex = -1;
+  to.tabIndex = 0;
+  to.focus();
+  return true;
 }
 
 /* Reordering tabs by dragging. A custom data type keeps these drags apart from file drops. */
@@ -925,9 +944,23 @@ async function findTab(file, handle) {
 
 /* ---------- Opening files ---------- */
 
+// A file that isn't text (a NUL byte near the start) is refused; a big one is opened only when confirmed.
+// Files that are already open skip this.
+const LARGE_FILE = 5 * 1024 * 1024;
+async function acceptFile(file) {
+  const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer());
+  if (head.includes(0)) {
+    toast(file.name + ' isn’t a text file');
+    return false;
+  }
+  return file.size <= LARGE_FILE
+    || confirm(`${file.name} is ${(file.size / 1048576).toFixed(1)} MB, which can make the app slow. Open it anyway?`);
+}
+
 async function openFile(file, handle) {
-  const text = await file.text();
   let tab = await findTab(file, handle);
+  if (!tab && !(await acceptFile(file))) return;
+  const text = await file.text();
   if (tab) {
     // Reopening a file with unsaved edits keeps the edits; auto-refresh reports the disk version as a conflict
     if (!tab.dirty) {
@@ -1191,6 +1224,11 @@ function saveSession() {
   saveTimer = setTimeout(saveNow, 500);
 }
 
+// A tab's big fields go in their own record ('texts'), written only when one of them changed: every scroll
+// saves the session, and shouldn't rewrite every open document.
+const heavyFields = (t) => ({ text: t.text, baseText: t.dirty ? t.baseText : null });
+let savedHeavy = null;   // what 'texts' holds now
+
 function saveNow() {
   clearTimeout(saveTimer);
   if (restoring) return;
@@ -1198,17 +1236,27 @@ function saveNow() {
   saveEditorState();
   const data = {
     active: tabs.indexOf(active),
-    tabs: tabs.map((t) => ({ name: t.name, text: t.text, handle: t.handle, lastModified: t.lastModified, size: t.size,
+    tabs: tabs.map((t) => ({ name: t.name, handle: t.handle, lastModified: t.lastModified, size: t.size,
       scrollTop: t.scrollTop, builtin: t.builtin, aboutEdited: t.aboutEdited, editing: t.editing, untitled: t.untitled, dirty: t.dirty,
-      baseText: t.dirty ? t.baseText : null, crlf: t.crlf, spellcheck: t.spellcheck, lang: t.lang,
-      editorScroll: t.editorScroll, selStart: t.selStart, selEnd: t.selEnd })),
+      crlf: t.crlf, spellcheck: t.spellcheck, lang: t.lang, editorScroll: t.editorScroll, selStart: t.selStart, selEnd: t.selEnd })),
   };
-  idb('readwrite', (s) => s.put(data, 'tabs')).catch((e) => console.warn('Could not save open tabs:', e));
+  const heavy = tabs.map(heavyFields);
+  const same = savedHeavy && savedHeavy.length === heavy.length
+    && heavy.every((h, i) => Object.keys(h).every((k) => h[k] === savedHeavy[i][k]));
+  idb('readwrite', (s) => {
+    if (!same) s.put(heavy, 'texts');
+    return s.put(data, 'tabs'); // the same transaction: the two records always match
+  }).then(() => { if (!same) savedHeavy = heavy; }, (e) => console.warn('Could not save open tabs:', e));
 }
 
 async function restoreSession() {
   let data = null;
-  try { data = await idb('readonly', (s) => s.get('tabs')); } catch (e) { /* IndexedDB unavailable */ }
+  try {
+    data = await idb('readonly', (s) => s.get('tabs'));
+    // Texts are kept apart since mde-v12; older sessions have them in 'tabs' itself
+    const texts = await idb('readonly', (s) => s.get('texts'));
+    if (data && data.tabs) data.tabs.forEach((t, i) => { if (t.text === undefined) Object.assign(t, (texts && texts[i]) || { text: '' }); });
+  } catch (e) { /* IndexedDB unavailable */ }
   await recentLoaded;
   restoring = false;
   if (!data || !data.tabs || !data.tabs.length) {

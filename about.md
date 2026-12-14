@@ -33,6 +33,7 @@ reopen it any time with the **ⓘ** button at the top right.
 ## Tabs
 
 - Each file opens in its own tab. Opening a file that's already open switches to its tab.
+- Files that aren't text (images, archives) are refused, and a file over 5 MB asks before it opens.
 - Close a tab with its **×**, a middle-click, or <kbd>Ctrl</kbd> <kbd>W</kbd>.
 - Drag tabs to change their order.
 - If a file is moved or deleted, its tab name is struck through and the last version stays on screen.
@@ -111,7 +112,8 @@ On a Mac, use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
 | <kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>Ctrl</kbd> <kbd>−</kbd> | Larger / smaller text | |
 | <kbd>Ctrl</kbd> <kbd>0</kbd> | Reset text size | |
 | <kbd>Ctrl</kbd> + mouse wheel, or pinch (touchpad or touch screen) | Larger / smaller text | |
-| <kbd>Tab</kbd> | Move between tabs and buttons | |
+| <kbd>Tab</kbd> | Move between the tab strip and the buttons | |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd> on a tab | Move along the tabs | |
 | <kbd>Enter</kbd> or <kbd>Space</kbd> on a tab | Switch to it | |
 | <kbd>Delete</kbd> on a tab | Close it | |
 | <kbd>PgDn</kbd> <kbd>PgUp</kbd> <kbd>Space</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Scroll the document | |
