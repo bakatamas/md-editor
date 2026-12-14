@@ -46,7 +46,7 @@
 
 /* Sizing: every length is in rem (app chrome) or em (inside the document), so the whole app follows the root
    font size. That starts from the browser's/OS's own text size (100%) times the interface scale (--ui-scale,
-   set from mdv-scale before first paint); text zoom (--zoom on #content) multiplies the document on top.
+   set from mde-scale before first paint); text zoom (--zoom on #content) multiplies the document on top.
    Only hairlines stay in px. Media queries can't see the scale (their rem is the initial value), so the narrow
    layout is a container query on <body>, whose rem is the scaled one. */
 html { font-size: calc(100% * var(--ui-scale, 1)); }

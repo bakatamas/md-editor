@@ -1,5 +1,5 @@
 // Bump VERSION whenever you change any app file, so clients pick up the new shell.
-const VERSION = 'mde-v1';
+const VERSION = 'mde-v2';
 // md-viewer runs on the same origin (randomblog.hu/tools/md-viewer/) and shares the Cache Storage, so only
 // this app's own caches (this prefix) may be deleted.
 const PREFIX = 'mde-';
