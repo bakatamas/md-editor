@@ -730,8 +730,10 @@ function showEmpty() {
 function renderTabs() {
   // The strip is rebuilt, so remember which tab had keyboard focus (a close button counts as its tab)
   const hadFocus = tabsEl.contains(document.activeElement);
+  const focusedActive = hadFocus && !!document.activeElement.closest('.tab.active');
   const focusedId = hadFocus ? document.activeElement.closest('.tab')?.dataset.id : null;
   tabsEl.textContent = '';
+  tabsEl.setAttribute('role', tabs.length ? 'tablist' : 'presentation');
   if (!tabs.length) {
     const span = document.createElement('span');
     span.className = 'no-file';
@@ -759,7 +761,7 @@ function renderTabs() {
     tab.addEventListener('keydown', (e) => {
       if (e.target !== tab || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(t); }
-      else if (e.key === 'Delete') { e.preventDefault(); closeTab(t); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); closeTab(t); } // Mac: Backspace
       else if (moveTabFocus(tab, e.key)) e.preventDefault();
     });
     tab.draggable = true;
@@ -783,9 +785,10 @@ function renderTabs() {
     close.type = 'button';
     close.className = 'tab-close';
     close.title = 'Close (Ctrl+W)';
-    // For the mouse only: a button inside a tab would be a control inside a control. Keyboard users press Delete.
+    // Not a Tab stop (keyboard users press Delete on the tab), but still there for touch screen readers,
+    // which have no keyboard
     close.tabIndex = -1;
-    close.setAttribute('aria-hidden', 'true');
+    close.setAttribute('aria-label', 'Close ' + t.name);
     close.textContent = '×';
     close.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -799,7 +802,9 @@ function renderTabs() {
   }
   if (hadFocus) {
     // The same tab if it still exists (switching, background re-render), else the active one (after closing)
-    const target = tabsEl.querySelector(`.tab[data-id="${focusedId}"]`) || tabsEl.querySelector('.tab.active');
+    // (if the focused tab was the active one and another became active, focus goes along)
+    const target = (!focusedActive && tabsEl.querySelector(`.tab[data-id="${focusedId}"]`)) || tabsEl.querySelector('.tab.active')
+      || tabsEl.querySelector(`.tab[data-id="${focusedId}"]`);
     (target || $('open-btn')).focus({ preventScroll: true });
   }
 }
@@ -959,7 +964,7 @@ async function acceptFile(file) {
 
 async function openFile(file, handle) {
   let tab = await findTab(file, handle);
-  if (!tab && !(await acceptFile(file))) return;
+  if (!tab && !(await acceptFile(file))) return false;
   const text = await file.text();
   if (tab) {
     // Reopening a file with unsaved edits keeps the edits; auto-refresh reports the disk version as a conflict
@@ -985,7 +990,7 @@ async function openFile(file, handle) {
 }
 
 async function openWithHandle(handle) {
-  await openFile(await handle.getFile(), handle);
+  return openFile(await handle.getFile(), handle);
 }
 
 // fromPointer: opened by a mouse click on the folder button, so a cancelled picker also hands
@@ -1148,8 +1153,11 @@ async function checkForChanges() {
           tab.diskModified = file.lastModified;
         }
       } else {
+        const seen = tab.lastModified;
         const text = await file.text();
-        if (tab.dirty) {
+        if (tab.saving || tab.lastModified !== seen) {
+          // Saved meanwhile: the read is out of date, and the next poll looks again
+        } else if (tab.dirty) {
           // Typed into while the file was being read
           tab.conflict = true;
           tab.diskModified = file.lastModified;
@@ -1227,7 +1235,8 @@ function saveSession() {
 // A tab's big fields go in their own record ('texts'), written only when one of them changed: every scroll
 // saves the session, and shouldn't rewrite every open document.
 const heavyFields = (t) => ({ text: t.text, baseText: t.dirty ? t.baseText : null });
-let savedHeavy = null;   // what 'texts' holds now
+let savedHeavy = null;   // what this window last put in 'texts'
+let savedGen = null;     // the id of that save, kept in 'textsGen' and in 'tabs' too
 
 function saveNow() {
   clearTimeout(saveTimer);
@@ -1243,19 +1252,35 @@ function saveNow() {
   const heavy = tabs.map(heavyFields);
   const same = savedHeavy && savedHeavy.length === heavy.length
     && heavy.every((h, i) => Object.keys(h).every((k) => h[k] === savedHeavy[i][k]));
+  // Noted before the write finishes, so an overlapping save compares with the newest texts
+  if (!same) { savedHeavy = heavy; savedGen = Date.now().toString(36) + Math.random().toString(36).slice(2); }
+  const gen = savedGen;
+  data.gen = gen;
   idb('readwrite', (s) => {
-    if (!same) s.put(heavy, 'texts');
-    return s.put(data, 'tabs'); // the same transaction: the two records always match
-  }).then(() => { if (!same) savedHeavy = heavy; }, (e) => console.warn('Could not save open tabs:', e));
+    // All in one transaction, so 'tabs' and 'texts' always belong together. Another window of the app may have
+    // saved its own texts since this one did: then 'textsGen' isn't ours, and ours are written again.
+    const writeTexts = () => { s.put(heavy, 'texts'); s.put(gen, 'textsGen'); };
+    if (!same) writeTexts();
+    else s.get('textsGen').onsuccess = (e) => { if (e.target.result !== gen) writeTexts(); };
+    return s.put(data, 'tabs');
+  }).catch((e) => {
+    savedHeavy = null; // write everything next time
+    console.warn('Could not save open tabs:', e);
+  });
 }
 
 async function restoreSession() {
   let data = null;
   try {
-    data = await idb('readonly', (s) => s.get('tabs'));
-    // Texts are kept apart since mde-v12; older sessions have them in 'tabs' itself
-    const texts = await idb('readonly', (s) => s.get('texts'));
-    if (data && data.tabs) data.tabs.forEach((t, i) => { if (t.text === undefined) Object.assign(t, (texts && texts[i]) || { text: '' }); });
+    // Texts are kept apart since mde-v12; older sessions have them in 'tabs' itself. Read in one transaction, and
+    // only taken when they carry the same save id as the tabs.
+    const [tabsRec, texts, textsGen] = await idb('readonly', (s) => {
+      const reqs = ['tabs', 'texts', 'textsGen'].map((k) => s.get(k));
+      return { get result() { return reqs.map((r) => r.result); } };
+    });
+    data = tabsRec;
+    const own = texts && data && data.gen === textsGen;
+    if (data && data.tabs) data.tabs.forEach((t, i) => { if (t.text === undefined) Object.assign(t, (own && texts[i]) || { text: '' }); });
   } catch (e) { /* IndexedDB unavailable */ }
   await recentLoaded;
   restoring = false;
@@ -1323,7 +1348,7 @@ async function openAboutNow() {
     const tab = tabs.find(isAboutTab);
     const text = tab && tab.aboutEdited ? null : await fetchAbout();
     if (tab) {
-      if (text !== null && tab.text !== text.replace(/\r\n?/g, '\n')) {
+      if (text !== null && !tab.aboutEdited && tab.text !== text.replace(/\r\n?/g, '\n')) { // not typed into meanwhile
         setTabText(tab, text);
         tab.size = text.length;
         if (tab === active) render(tab.text, previewTop());
@@ -1636,10 +1661,16 @@ editor.addEventListener('beforeinput', (e) => {
   }
   if (applyingHistory || replacing) return;
   const type = e.inputType;
+  // Moving text by dragging is a deleteByDrag then an insertFromDrop: one undo step, like the browser's own
+  if (type === 'insertFromDrop' && undoHistory(editorTab).lastKind === 'dragged') {
+    undoHistory(editorTab).lastKind = null;
+    return;
+  }
   const { selectionStart: s0, selectionEnd: s1 } = editor;
   if (s0 === s1 && ((/Backward/.test(type) && s0 === 0) || (/Forward/.test(type) && s0 === editor.value.length))) return;
   const kind = type === 'insertText' || type === 'insertCompositionText' ? 'type' : type.startsWith('delete') && !/ByDrag|ByCut/.test(type) ? 'delete' : 'other';
   recordChange(kind);
+  if (type === 'deleteByDrag') undoHistory(editorTab).lastKind = 'dragged';
   // A space or line end closes the word: the next one is a new step
   if (kind === 'type' && /\s/.test(e.data || '')) undoHistory(editorTab).lastKind = null;
 });
@@ -2343,7 +2374,7 @@ if ('launchQueue' in window) {
     let opened = false;
     for (const handle of params.files || []) {
       if (handle.kind !== 'file') continue;
-      try { await openWithHandle(handle); opened = true; } catch (e) { console.error('Could not open launched file:', e); }
+      try { if (await openWithHandle(handle)) opened = true; } catch (e) { console.error('Could not open launched file:', e); }
     }
     // A first launch straight from the file manager: show just that file, not about.md too
     if (opened && aboutTab && tabs.includes(aboutTab)) closeTab(aboutTab);

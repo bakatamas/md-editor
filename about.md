@@ -88,7 +88,7 @@ reopen it any time with the **ⓘ** button at the top right.
 - **Printing** leaves out the toolbar and sidebar, so only the document is printed.
 - **Works offline** once it has been opened, and can be installed as an app.
 
-All settings (theme, sidebar, width, sizes) are remembered.
+All settings (theme, sidebar, width, sizes, scroll sync) are remembered.
 
 ## Keyboard shortcuts
 
@@ -104,6 +104,7 @@ On a Mac, use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
 | <kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Y</kbd> in the editor | Undo / redo (also <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>) | |
 | <kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd> in the editor | Indent / outdent (the selected lines, or a list item) | |
 | <kbd>Esc</kbd>, then <kbd>Tab</kbd>, in the editor | Move on from the editor (<kbd>Tab</kbd> alone indents) | |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd> in the formatting bar | Move along its buttons | |
 | <kbd>Ctrl</kbd> <kbd>W</kbd> | Close the current document (closes the window when none is open) | ✓ |
 | <kbd>Ctrl</kbd> <kbd>Tab</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Tab</kbd> | Next / previous tab | ✓ |
 | <kbd>Ctrl</kbd> <kbd>PgDn</kbd> / <kbd>Ctrl</kbd> <kbd>PgUp</kbd> | Next / previous tab | ✓ |
