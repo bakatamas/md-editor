@@ -1,6 +1,6 @@
 // Bump VERSION whenever you change any app file, so clients pick up the new shell.
-const VERSION = 'mdv-v34';
-// md-editor runs on the same origin (randomblog.hu/tools/md-editor/) and shares the Cache Storage, so only
+const VERSION = 'mdv-v35';
+// md-editor will run on the same origin (randomblog.hu/tools/md-editor/) and shares the Cache Storage, so only
 // this app's own caches (this prefix) may be deleted.
 const PREFIX = 'mdv-';
 const SHELL = [
@@ -27,6 +27,13 @@ const SHELL = [
 
 // The site's bot check can answer any request with an HTML page (status 200). Never store that in place
 // of a script, stylesheet or other file.
+// Nor the challenge page in place of the app's own page: that one has the document pane.
+async function usable(res) {
+  if (!res.ok || htmlInstead(res)) return false;
+  const url = new URL(res.url);
+  if (url.origin !== self.location.origin || !/text\/html/i.test(res.headers.get('content-type') || '')) return true;
+  return (await res.clone().text()).includes('id="scroller"');
+}
 const htmlInstead = (res) => /\.(js|css|md|png|svg|webmanifest)$/i.test(new URL(res.url).pathname)
   && /text\/html/i.test(res.headers.get('content-type') || '');
 
@@ -37,7 +44,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION)
     .then((c) => Promise.all(SHELL.map(async (u) => {
       const res = await fetch(new Request(u, { cache: 'reload' }));
-      if (!res.ok || htmlInstead(res)) throw new Error('Could not cache ' + u);
+      if (!(await usable(res))) throw new Error('Could not cache ' + u);
       await c.put(u, res);
     })))
     .then(() => self.skipWaiting()));
@@ -77,8 +84,8 @@ self.addEventListener('fetch', (event) => {
       const cached = await cache.match(req, { ignoreSearch: sameOrigin });
       let stored = null;
       const network = revalidate(req, sameOrigin)
-        .then((res) => {
-          if (res.ok && !htmlInstead(res)) stored = cache.put(req, res.clone());
+        .then(async (res) => {
+          if (await usable(res)) stored = cache.put(req, res.clone());
           return res;
         })
         .catch(() => cached);

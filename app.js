@@ -18,7 +18,8 @@ const tabsEl = $('tabs');
 const noticeEl = $('notice');
 const emptyHtml = content.innerHTML;
 
-// Open files. Each tab: { id, name, text, handle, lastModified, size, scrollTop, unavailable, needsPermission }.
+// Open files. Each tab: { id, name, text, handle, lastModified, size, scrollTop, unavailable, needsPermission,
+// builtin }.
 // `handle` is a FileSystemFileHandle, only where supported (Chrome/Edge); without it a tab can't auto-refresh.
 // `needsPermission`: restored after a reload, the browser wants a click before reading the file again.
 const tabs = [];
@@ -711,8 +712,10 @@ function showEmpty() {
 function renderTabs() {
   // The strip is rebuilt, so remember which tab had keyboard focus (a close button counts as its tab)
   const hadFocus = tabsEl.contains(document.activeElement);
+  const focusedActive = hadFocus && !!document.activeElement.closest('.tab.active');
   const focusedId = hadFocus ? document.activeElement.closest('.tab')?.dataset.id : null;
   tabsEl.textContent = '';
+  tabsEl.setAttribute('role', tabs.length ? 'tablist' : 'presentation');
   if (!tabs.length) {
     const span = document.createElement('span');
     span.className = 'no-file';
@@ -738,7 +741,7 @@ function renderTabs() {
     tab.addEventListener('keydown', (e) => {
       if (e.target !== tab || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(t); }
-      else if (e.key === 'Delete') { e.preventDefault(); closeTab(t); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); closeTab(t); } // Mac: Backspace
       else if (moveTabFocus(tab, e.key)) e.preventDefault();
     });
     tab.draggable = true;
@@ -762,9 +765,10 @@ function renderTabs() {
     close.type = 'button';
     close.className = 'tab-close';
     close.title = 'Close (Ctrl+W)';
-    // For the mouse only: a button inside a tab would be a control inside a control. Keyboard users press Delete.
+    // Not a Tab stop (keyboard users press Delete on the tab), but still there for touch screen readers,
+    // which have no keyboard
     close.tabIndex = -1;
-    close.setAttribute('aria-hidden', 'true');
+    close.setAttribute('aria-label', 'Close ' + t.name);
     close.textContent = '×';
     close.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -778,7 +782,9 @@ function renderTabs() {
   }
   if (hadFocus) {
     // The same tab if it still exists (switching, background re-render), else the active one (after closing)
-    const target = tabsEl.querySelector(`.tab[data-id="${focusedId}"]`) || tabsEl.querySelector('.tab.active');
+    // (if the focused tab was the active one and another became active, focus goes along)
+    const target = (!focusedActive && tabsEl.querySelector(`.tab[data-id="${focusedId}"]`)) || tabsEl.querySelector('.tab.active')
+      || tabsEl.querySelector(`.tab[data-id="${focusedId}"]`);
     (target || $('open-btn')).focus({ preventScroll: true });
   }
 }
@@ -920,7 +926,7 @@ async function acceptFile(file) {
 
 async function openFile(file, handle) {
   let tab = await findTab(file, handle);
-  if (!tab && !(await acceptFile(file))) return;
+  if (!tab && !(await acceptFile(file))) return false;
   const text = await file.text();
   if (tab) {
     tab.text = text;
@@ -942,7 +948,7 @@ async function openFile(file, handle) {
 }
 
 async function openWithHandle(handle) {
-  await openFile(await handle.getFile(), handle);
+  return openFile(await handle.getFile(), handle);
 }
 
 // fromPointer: opened by a mouse click on the folder button, so a cancelled picker also hands
@@ -1151,7 +1157,8 @@ function saveSession() {
 // A tab's big fields go in their own record ('texts'), written only when one of them changed: every scroll
 // saves the session, and shouldn't rewrite every open document.
 const heavyFields = (t) => ({ text: t.text });
-let savedHeavy = null;   // what 'texts' holds now
+let savedHeavy = null;   // what this window last put in 'texts'
+let savedGen = null;     // the id of that save, kept in 'textsGen' and in 'tabs' too
 
 function saveNow() {
   clearTimeout(saveTimer);
@@ -1164,19 +1171,35 @@ function saveNow() {
   const heavy = tabs.map(heavyFields);
   const same = savedHeavy && savedHeavy.length === heavy.length
     && heavy.every((h, i) => Object.keys(h).every((k) => h[k] === savedHeavy[i][k]));
+  // Noted before the write finishes, so an overlapping save compares with the newest texts
+  if (!same) { savedHeavy = heavy; savedGen = Date.now().toString(36) + Math.random().toString(36).slice(2); }
+  const gen = savedGen;
+  data.gen = gen;
   idb('readwrite', (s) => {
-    if (!same) s.put(heavy, 'texts');
-    return s.put(data, 'tabs'); // the same transaction: the two records always match
-  }).then(() => { if (!same) savedHeavy = heavy; }, (e) => console.warn('Could not save open tabs:', e));
+    // All in one transaction, so 'tabs' and 'texts' always belong together. Another window of the app may have
+    // saved its own texts since this one did: then 'textsGen' isn't ours, and ours are written again.
+    const writeTexts = () => { s.put(heavy, 'texts'); s.put(gen, 'textsGen'); };
+    if (!same) writeTexts();
+    else s.get('textsGen').onsuccess = (e) => { if (e.target.result !== gen) writeTexts(); };
+    return s.put(data, 'tabs');
+  }).catch((e) => {
+    savedHeavy = null; // write everything next time
+    console.warn('Could not save open tabs:', e);
+  });
 }
 
 async function restoreSession() {
   let data = null;
   try {
-    data = await idb('readonly', (s) => s.get('tabs'));
-    // Texts are kept apart since mdv-v34; older sessions have them in 'tabs' itself
-    const texts = await idb('readonly', (s) => s.get('texts'));
-    if (data && data.tabs) data.tabs.forEach((t, i) => { if (t.text === undefined) Object.assign(t, (texts && texts[i]) || { text: '' }); });
+    // Texts are kept apart since mdv-v34; older sessions have them in 'tabs' itself. Read in one transaction, and
+    // only taken when they carry the same save id as the tabs.
+    const [tabsRec, texts, textsGen] = await idb('readonly', (s) => {
+      const reqs = ['tabs', 'texts', 'textsGen'].map((k) => s.get(k));
+      return { get result() { return reqs.map((r) => r.result); } };
+    });
+    data = tabsRec;
+    const own = texts && data && data.gen === textsGen;
+    if (data && data.tabs) data.tabs.forEach((t, i) => { if (t.text === undefined) Object.assign(t, (own && texts[i]) || { text: '' }); });
   } catch (e) { /* IndexedDB unavailable */ }
   await recentLoaded;
   restoring = false;
@@ -1382,7 +1405,7 @@ if ('launchQueue' in window) {
     let opened = false;
     for (const handle of params.files || []) {
       if (handle.kind !== 'file') continue;
-      try { await openWithHandle(handle); opened = true; } catch (e) { console.error('Could not open launched file:', e); }
+      try { if (await openWithHandle(handle)) opened = true; } catch (e) { console.error('Could not open launched file:', e); }
     }
     // A first launch straight from the file manager: show just that file, not about.md too
     if (opened && aboutTab && tabs.includes(aboutTab)) closeTab(aboutTab);
