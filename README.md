@@ -43,7 +43,7 @@ The two are kept in sync, so they read and display files the same way.
 
 **Editing**
 
-- An editor panel on the left of the preview, opened per tab with the Edit button or <kbd>Ctrl</kbd> <kbd>E</kbd>; on a phone the two take turns
+- An editor panel on the left of the preview, opened per tab with the Read | Edit switch or <kbd>Ctrl</kbd> <kbd>E</kbd>; on a phone the two take turns
 - Toolbar for headings, emphasis, lists and task lists, code, quotes, callouts, links, tables, Mermaid diagrams and math; everything can be undone with <kbd>Ctrl</kbd> <kbd>Z</kbd>, and every tab keeps its own undo history
 - <kbd>Enter</kbd> continues lists and quotes, <kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd> indent, <kbd>Ctrl</kbd> <kbd>B</kbd> / <kbd>I</kbd> for bold and italic
 - <kbd>Ctrl</kbd> <kbd>S</kbd> saves back to the file (Chrome/Edge), only when you ask; unsaved tabs are marked, and if the file changes on disk meanwhile you choose which version to keep

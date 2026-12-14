@@ -37,7 +37,10 @@
     </button>
     <div id="tabs" class="tabs" role="tablist" aria-label="Open files"></div>
     <span id="progress-pct" class="progress-pct" title="Read so far" hidden></span>
-    <button id="edit-btn" class="btn" type="button" aria-pressed="false" title="Show or hide the editor (Ctrl+E)" hidden>Edit</button>
+    <div id="mode-switch" class="mode-switch" role="group" aria-label="Mode" hidden>
+      <button id="read-btn" class="btn" type="button" aria-pressed="true" title="Read: the preview only (Ctrl+E switches)">Read</button>
+      <button id="edit-btn" class="btn" type="button" aria-pressed="false" title="Edit: the editor next to the preview (Ctrl+E switches)">Edit</button>
+    </div>
     <button id="toc-btn" class="btn" type="button" aria-pressed="true">Contents</button>
     <button id="wide-btn" class="btn icon" type="button" aria-pressed="false" title="Full width" aria-label="Full width">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>

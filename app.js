@@ -1538,7 +1538,8 @@ function applyEditor() {
   const paneWasHidden = editorPane.hidden;
   if (!paneWasHidden) saveEditorState(); // about to be hidden or reloaded: its scroll position still reads true
   const previewWasHidden = !previewShown();
-  editBtn.hidden = !tab;
+  modeSwitch.hidden = !tab;
+  readBtn.setAttribute('aria-pressed', String(!on));
   editBtn.setAttribute('aria-pressed', String(on));
   if (on && editorTab !== tab) loadEditor(tab);
   else if (on && paneWasHidden) requestAnimationFrame(() => { if (editorTab === tab) editor.scrollTop = tab.editorScroll || 0; });
@@ -1563,11 +1564,16 @@ function toggleEditing(fromKeyboard) {
   scheduleSync();
 }
 
+// Read | Edit: each button switches to its mode (clicking the current one does nothing)
+const modeSwitch = $('mode-switch');
+const readBtn = $('read-btn');
 const editBtn = $('edit-btn');
-editBtn.addEventListener('click', (e) => {
-  toggleEditing(false);
-  if (e.detail && !active?.editing) focusDocument();
-});
+for (const [btn, editing] of [[readBtn, false], [editBtn, true]]) {
+  btn.addEventListener('click', (e) => {
+    if (active && !!active.editing !== editing) toggleEditing(false);
+    if (e.detail && !editing) focusDocument();
+  });
+}
 
 /* New documents: kept in the app (saved with the session) until "Save as" turns them into a file */
 

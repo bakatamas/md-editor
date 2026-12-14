@@ -41,9 +41,9 @@ reopen it any time with the **ⓘ** button at the top right.
 
 ## Editing
 
-- **Edit** (or <kbd>Ctrl</kbd> <kbd>E</kbd>) opens the editor on the left of the preview, for the current tab only;
+- **Read | Edit** at the top switches modes (or <kbd>Ctrl</kbd> <kbd>E</kbd>): **Edit** opens the editor on the left of the preview, for the current tab only;
   each tab remembers whether its editor is open. Files open in the preview; new documents open with the editor.
-  On a narrow screen there's room for one of them, so **Edit** switches between the editor and the preview.
+  On a narrow screen there's room for one of them, so **Read | Edit** switches between the preview and the editor.
 - The preview follows your typing, a moment after you stop.
 - **Toolbar**: headings, bold, italic, strikethrough, inline code, bulleted, numbered and task lists, code blocks,
   quotes, callouts, links, tables, horizontal rules, Mermaid diagrams and math. A button works on the selected text
