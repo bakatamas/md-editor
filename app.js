@@ -1402,6 +1402,7 @@ function applyEditor() {
   editBtn.setAttribute('aria-pressed', String(on));
   if (on && editorTab !== tab) loadEditor(tab);
   editorPane.hidden = !on;
+  toolbar.hidden = !on;
   layoutEl.classList.toggle('editing', on);
   if (on) { updateCounts(); markAnchorsStale(); }
 }

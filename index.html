@@ -81,6 +81,34 @@
     <button id="size-reset" class="btn size-reset" type="button">Reset both</button>
   </div>
 
+  <div id="editor-toolbar" class="editor-toolbar" role="toolbar" aria-label="Formatting" hidden>
+    <button class="tb" type="button" data-cmd="h1" title="Heading 1">H1</button>
+    <button class="tb" type="button" data-cmd="h2" title="Heading 2">H2</button>
+    <button class="tb" type="button" data-cmd="h3" title="Heading 3">H3</button>
+    <span class="tb-sep"></span>
+    <button class="tb tb-b" type="button" data-cmd="bold" title="Bold (Ctrl+B)">B</button>
+    <button class="tb tb-i" type="button" data-cmd="italic" title="Italic (Ctrl+I)">I</button>
+    <button class="tb tb-s" type="button" data-cmd="strike" title="Strikethrough">S</button>
+    <button class="tb tb-mono" type="button" data-cmd="code" title="Inline code">`</button>
+    <span class="tb-sep"></span>
+    <button class="tb" type="button" data-cmd="ul" title="Bulleted list">•</button>
+    <button class="tb" type="button" data-cmd="ol" title="Numbered list">1.</button>
+    <button class="tb" type="button" data-cmd="task" title="Task list">☐</button>
+    <span class="tb-sep"></span>
+    <button class="tb tb-mono" type="button" data-cmd="codeblock" title="Code block">```</button>
+    <button class="tb" type="button" data-cmd="quote" title="Quote">❝</button>
+    <button class="tb" type="button" data-cmd="callout" title="Callout (note, tip, important, warning, caution)">!</button>
+    <span class="tb-sep"></span>
+    <button class="tb" type="button" data-cmd="link" title="Link">Link</button>
+    <button class="tb" type="button" data-cmd="table" title="Table">Table</button>
+    <button class="tb" type="button" data-cmd="hr" title="Horizontal rule">―</button>
+    <span class="tb-sep"></span>
+    <button class="tb" type="button" data-cmd="mermaid" title="Mermaid diagram">Diagram</button>
+    <button class="tb" type="button" data-cmd="math" title="Math: inline around a selection within a line, otherwise a block">∑</button>
+    <span class="tb-fill"></span>
+    <button id="save-btn" class="tb" type="button" title="Save (Ctrl+S); Save as: Ctrl+Shift+S">Save</button>
+  </div>
+
   <div id="conflict" class="notice" role="alert" hidden>
     <span>This file changed on disk while you have unsaved edits.</span>
     <button id="conflict-reload" class="btn" type="button">Load the version on disk</button>
@@ -89,33 +117,6 @@
 
   <div id="layout" class="layout">
     <section id="editor-pane" class="editor-pane" aria-label="Editor" hidden>
-      <div id="editor-toolbar" class="editor-toolbar" role="toolbar" aria-label="Formatting">
-        <button class="tb" type="button" data-cmd="h1" title="Heading 1">H1</button>
-        <button class="tb" type="button" data-cmd="h2" title="Heading 2">H2</button>
-        <button class="tb" type="button" data-cmd="h3" title="Heading 3">H3</button>
-        <span class="tb-sep"></span>
-        <button class="tb tb-b" type="button" data-cmd="bold" title="Bold (Ctrl+B)">B</button>
-        <button class="tb tb-i" type="button" data-cmd="italic" title="Italic (Ctrl+I)">I</button>
-        <button class="tb tb-s" type="button" data-cmd="strike" title="Strikethrough">S</button>
-        <button class="tb tb-mono" type="button" data-cmd="code" title="Inline code">`</button>
-        <span class="tb-sep"></span>
-        <button class="tb" type="button" data-cmd="ul" title="Bulleted list">•</button>
-        <button class="tb" type="button" data-cmd="ol" title="Numbered list">1.</button>
-        <button class="tb" type="button" data-cmd="task" title="Task list">☐</button>
-        <span class="tb-sep"></span>
-        <button class="tb tb-mono" type="button" data-cmd="codeblock" title="Code block">```</button>
-        <button class="tb" type="button" data-cmd="quote" title="Quote">❝</button>
-        <button class="tb" type="button" data-cmd="callout" title="Callout (note, tip, important, warning, caution)">!</button>
-        <span class="tb-sep"></span>
-        <button class="tb" type="button" data-cmd="link" title="Link">Link</button>
-        <button class="tb" type="button" data-cmd="table" title="Table">Table</button>
-        <button class="tb" type="button" data-cmd="hr" title="Horizontal rule">―</button>
-        <span class="tb-sep"></span>
-        <button class="tb" type="button" data-cmd="mermaid" title="Mermaid diagram">Diagram</button>
-        <button class="tb" type="button" data-cmd="math" title="Math: inline around a selection within a line, otherwise a block">∑</button>
-        <span class="tb-fill"></span>
-        <button id="save-btn" class="tb" type="button" title="Save (Ctrl+S); Save as: Ctrl+Shift+S">Save</button>
-      </div>
       <textarea id="editor" class="editor" aria-label="Markdown source" autocomplete="off" autocapitalize="off"></textarea>
       <div class="editor-status">
         <span id="editor-counts" class="editor-counts" aria-live="off"></span>
