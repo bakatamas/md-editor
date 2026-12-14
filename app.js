@@ -1359,7 +1359,6 @@ let renderTimer = 0;
 const RENDER_DELAY = 200;   // ms after the last keystroke before the preview is re-rendered
 const defaultLang = /^hu\b/i.test(navigator.language || '') ? 'hu' : 'en';
 
-const isEditable = (tab) => !!tab;
 const editorShown = () => !!(active && active.editing && editorTab === active && !editorPane.hidden);
 
 // Read from disk: line ends are normalized to \n (as a textarea would), and remembered for saving
@@ -1406,10 +1405,8 @@ function loadEditor(tab) {
 // Shows or hides the pane for the active tab, and keeps the Edit button in step
 function applyEditor() {
   const tab = active;
-  const on = !!(tab && tab.editing && isEditable(tab));
+  const on = !!(tab && tab.editing);
   editBtn.hidden = !tab;
-  editBtn.disabled = !isEditable(tab);
-  editBtn.title = 'Show or hide the editor (Ctrl+E)';
   editBtn.setAttribute('aria-pressed', String(on));
   if (on && editorTab !== tab) loadEditor(tab);
   editorPane.hidden = !on;
@@ -1419,7 +1416,7 @@ function applyEditor() {
 }
 
 function toggleEditing(fromKeyboard) {
-  if (!isEditable(active)) return;
+  if (!active) return;
   active.editing = !active.editing;
   applyEditor();
   saveSession();
@@ -1621,7 +1618,8 @@ spellLang.addEventListener('change', () => {
 let replacing = false;
 function replaceRange(start, end, text, selStart = text.length, selEnd = selStart) {
   editor.focus({ preventScroll: true });
-  if (!applyingHistory) recordChange('other'); // one undo step per command
+  // One undo step per command, unless it changes nothing
+  if (!applyingHistory && editor.value.slice(start, end) !== text) recordChange('other');
   editor.setSelectionRange(start, end);
   replacing = true; // execCommand fires no beforeinput in Chrome, but don't count on it
   try {
@@ -1821,10 +1819,11 @@ function indent(out) {
   const s = editor.selectionStart;
   const e = editor.selectionEnd;
   const v = editor.value;
-  const line = v.slice(v.lastIndexOf('\n', s - 1) + 1, s);
+  const before = v.slice(v.lastIndexOf('\n', s - 1) + 1, s); // the line up to the cursor
+  const marker = LIST_MARKER.exec(before);
   if (out) {
     editLines((lines) => lines.map((l) => l.replace(/^( {1,2}|\t)/, '')));
-  } else if (v.slice(s, e).includes('\n') || (s === e && LIST_MARKER.test(line + v.slice(s, s + 2)) && !/\S/.test(line.replace(LIST_MARKER, '')))) {
+  } else if (v.slice(s, e).includes('\n') || (s === e && marker && marker[0].length === before.length)) {
     // Several lines, or the cursor just after a list item's marker: indent the whole lines
     editLines((lines) => lines.map((l) => (l ? '  ' + l : l)));
   } else {
@@ -1886,7 +1885,6 @@ async function writeTab(tab, handle) {
 
 async function saveTab(tab, as) {
   if (!tab || tab.saving) return;
-  if (!isEditable(tab)) return;
   if (as || !tab.handle) { await saveTabAs(tab); return; }
   tab.saving = true;
   try {
@@ -1941,6 +1939,7 @@ async function saveTabAs(tab) {
     tab.aboutEdited = false;
     addRecent(handle);
     renderTabs();
+    updateNotice();
     updateTitle();
     saveSession();
     toast('Saved as ' + handle.name);
@@ -2105,7 +2104,7 @@ function buildAnchors() {
   const base = scroller.getBoundingClientRect().top - scroller.scrollTop;
   pairs.forEach(([, h], i) => {
     const sy = lineTops[i];
-    const dy = h.getBoundingClientRect().top - base - parseFloat(getComputedStyle(h).marginTop || 0) / 2;
+    const dy = h.getBoundingClientRect().top - base;
     // Keep both lists increasing and inside the scroll range, or the interpolation would go backwards
     if (sy > src[src.length - 1] && dy > dst[dst.length - 1] && sy < srcMax && dy < dstMax) {
       src.push(sy);
@@ -2172,7 +2171,7 @@ function editorLineTops(lineNumbers) {
     buf += l + (i < lines.length - 1 ? '\n' : '');
   });
   mirror.append(buf);
-  const tops = lineNumbers.map((n) => marks.get(n).offsetTop - mirror.offsetTop);
+  const tops = lineNumbers.map((n) => marks.get(n).offsetTop); // the mirror is the spans' offsetParent
   mirror.textContent = '';
   return tops;
 }
