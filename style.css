@@ -547,7 +547,6 @@ body {
   /* No room for two columns: Read | Edit switches between the preview and the editor */
   .layout.editing .scroller { display: none; }
   .layout.editing .editor-pane { border-right: 0; }
-  #sync-mode { display: none; } /* only one pane is shown, nothing to sync */
   .editor, .editor-mirror { padding: 0.75rem 0.75rem 2.5rem; }
 }
 @media print {

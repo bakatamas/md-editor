@@ -62,10 +62,8 @@ reopen it any time with the **ⓘ** button at the top right.
   next time.
 - **Changed on disk**: a file without unsaved changes reloads by itself. If you have unsaved edits, a bar asks
   whether to load the version on disk or keep your edits.
-- **Scroll sync**: the editor and the preview scroll together; whichever one you scroll leads. *By content*
-  (the default) lines up every heading, paragraph, list item, code block, table and diagram with what it renders
-  to; *proportional* only keeps them at the same fraction of the document, which drifts around diagrams and
-  images. The choice is in the status line at the bottom of the window.
+- **Scroll sync**: the editor and the preview scroll together; whichever one you scroll leads. Every
+  heading, paragraph, list item, code block, table and diagram lines up with what it renders to.
 - **Status line** (along the bottom while editing): words and characters in the document, and in the selection when there is one; spellcheck on or
   off and its language (Hungarian or English), remembered for each document.
 - The editor's text size follows the **Text** size setting.
@@ -89,7 +87,7 @@ reopen it any time with the **ⓘ** button at the top right.
 - **Printing** leaves out the toolbar and sidebar, so only the document is printed.
 - **Works offline** once it has been opened, and can be installed as an app.
 
-All settings (theme, sidebar, width, sizes, scroll sync) are remembered.
+All settings (theme, sidebar, width, sizes) are remembered.
 
 ## Keyboard shortcuts
 

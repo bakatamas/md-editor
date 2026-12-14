@@ -1323,7 +1323,7 @@ function isFirstVisit(session) {
   try {
     if (localStorage.getItem('mde-seen')) return false;
     localStorage.setItem('mde-seen', '1');
-    if (['mde-theme', 'mde-toc', 'mde-wide', 'mde-zoom', 'mde-scale', 'mde-fm', 'mde-sync'].some((k) => localStorage.getItem(k) !== null)) return false;
+    if (['mde-theme', 'mde-toc', 'mde-wide', 'mde-zoom', 'mde-scale', 'mde-fm', 'mde-sync' /* no longer written */].some((k) => localStorage.getItem(k) !== null)) return false;
   } catch (e) {
     return false; // without storage it would reappear on every visit
   }
@@ -2209,23 +2209,10 @@ window.addEventListener('beforeunload', (e) => {
   }
 });
 
-/* Scroll sync. The pane the user is scrolling leads and the other one follows, so they never fight.
-   By content (the default, stored as 'heading', its old name): every block in the source (heading, paragraph,
-   list item, code block, table, diagram, formula) lines up with what it rendered to, interpolating in between.
-   Proportional: the same fraction of each, which drifts wherever the two differ in height (diagrams, images). */
-
-const syncSelect = $('sync-mode');
-let syncMode = 'heading';
-try { if (localStorage.getItem('mde-sync') === 'proportional') syncMode = 'proportional'; } catch (e) { /* ignore */ }
-syncSelect.value = syncMode;
-syncSelect.addEventListener('change', () => {
-  syncMode = syncSelect.value;
-  try { localStorage.setItem('mde-sync', syncMode); } catch (e) { /* ignore */ }
-  markAnchorsStale();
-  leader = editor;
-  scheduleSync();
-  editor.focus({ preventScroll: true });
-});
+/* Scroll sync. The pane the user is scrolling leads and the other one follows, so they never fight. Every block
+   in the source (heading, paragraph, list item, code block, table, diagram, formula) lines up with what it
+   rendered to, interpolating in between. (A proportional mode, the same fraction of each, was removed: it drifted
+   by hundreds of px around diagrams and images.) */
 
 let leader = editor;
 for (const pane of [editor, scroller]) {
@@ -2247,13 +2234,8 @@ function syncNow() {
   if (!bothShown()) return;
   const from = leader;
   const to = from === editor ? scroller : editor;
-  const y = syncMode === 'heading' ? mapByAnchors(from, from.scrollTop) : mapProportional(from, to);
+  const y = mapByAnchors(from, from.scrollTop);
   if (Math.abs(to.scrollTop - y) >= 1) to.scrollTop = y;
-}
-
-function mapProportional(from, to) {
-  const range = from.scrollHeight - from.clientHeight;
-  return range > 0 ? (from.scrollTop / range) * (to.scrollHeight - to.clientHeight) : 0;
 }
 
 // Called after every preview render: the preview's layout changed, so the follower is placed again
