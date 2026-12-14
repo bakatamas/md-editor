@@ -28,6 +28,10 @@ toolbar, list-aware keys and scroll sync, and save straight back to the file.
 Your files never leave your computer. The app reads and writes them directly in the browser; there's no server,
 no upload and no account.
 
+Only reading, never editing? [Markdown Viewer](https://randomblog.hu/tools/md-viewer/)
+([source](https://github.com/bakatamas/md-viewer)) is the read-only app this one grew from, without the editor.
+The two are kept in sync, so they read and display files the same way.
+
 ## Features
 
 **Opening files**
