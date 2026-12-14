@@ -1,5 +1,5 @@
 // Bump VERSION whenever you change any app file, so clients pick up the new shell.
-const VERSION = 'mdv-v33';
+const VERSION = 'mdv-v34';
 // md-editor runs on the same origin (randomblog.hu/tools/md-editor/) and shares the Cache Storage, so only
 // this app's own caches (this prefix) may be deleted.
 const PREFIX = 'mdv-';
