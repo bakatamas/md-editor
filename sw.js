@@ -1,5 +1,8 @@
 // Bump VERSION whenever you change any app file, so clients pick up the new shell.
-const VERSION = 'mdv-v31';
+const VERSION = 'mde-v1';
+// md-viewer runs on the same origin (randomblog.hu/tools/md-viewer/) and shares the Cache Storage, so only
+// this app's own caches (this prefix) may be deleted.
+const PREFIX = 'mde-';
 const SHELL = [
   './',
   'index.html',
@@ -27,7 +30,9 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys
+        .filter((k) => k.startsWith(PREFIX) && k !== VERSION)
+        .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

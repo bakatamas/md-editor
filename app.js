@@ -56,7 +56,7 @@ themeSelect.addEventListener('pointerdown', () => { themeByPointer = true; });
 themeSelect.addEventListener('keydown', () => { themeByPointer = false; });
 themeSelect.addEventListener('change', () => {
   theme = themeSelect.value;
-  try { localStorage.setItem('mdv-theme', theme); } catch (e) { /* storage unavailable */ }
+  try { localStorage.setItem('mde-theme', theme); } catch (e) { /* storage unavailable */ }
   applyTheme();
   if (active) render(active.text, scroller.scrollTop); // Mermaid needs re-rendering for its theme
   if (themeByPointer) focusDocument();
@@ -67,7 +67,7 @@ applyTheme();
 /* ---------- Table of contents toggle ---------- */
 
 let tocVisible = true;
-try { tocVisible = localStorage.getItem('mdv-toc') !== 'off'; } catch (e) { /* ignore */ }
+try { tocVisible = localStorage.getItem('mde-toc') !== 'off'; } catch (e) { /* ignore */ }
 
 function applyToc() {
   toc.classList.toggle('hidden', !tocVisible);
@@ -75,7 +75,7 @@ function applyToc() {
 }
 $('toc-btn').addEventListener('click', (e) => {
   tocVisible = !tocVisible;
-  try { localStorage.setItem('mdv-toc', tocVisible ? 'on' : 'off'); } catch (err) { /* ignore */ }
+  try { localStorage.setItem('mde-toc', tocVisible ? 'on' : 'off'); } catch (err) { /* ignore */ }
   applyToc();
   if (e.detail) focusDocument();
 });
@@ -84,7 +84,7 @@ applyToc();
 /* ---------- Full-width toggle ---------- */
 
 let wide = false;
-try { wide = localStorage.getItem('mdv-wide') === 'on'; } catch (e) { /* ignore */ }
+try { wide = localStorage.getItem('mde-wide') === 'on'; } catch (e) { /* ignore */ }
 
 function applyWide() {
   content.classList.toggle('wide', wide);
@@ -92,7 +92,7 @@ function applyWide() {
 }
 $('wide-btn').addEventListener('click', (e) => {
   wide = !wide;
-  try { localStorage.setItem('mdv-wide', wide ? 'on' : 'off'); } catch (err) { /* ignore */ }
+  try { localStorage.setItem('mde-wide', wide ? 'on' : 'off'); } catch (err) { /* ignore */ }
   applyWide();
   if (e.detail) focusDocument();
 });
@@ -126,8 +126,8 @@ function storedStep(key, steps) {
   return 1;
 }
 
-let uiScale = storedStep('mdv-scale', SCALE_STEPS);
-let zoom = storedStep('mdv-zoom', ZOOM_STEPS);
+let uiScale = storedStep('mde-scale', SCALE_STEPS);
+let zoom = storedStep('mde-zoom', ZOOM_STEPS);
 document.documentElement.style.setProperty('--ui-scale', uiScale);
 content.style.setProperty('--zoom', zoom);
 
@@ -148,7 +148,7 @@ function setScale(s) {
     uiScale = s;
     document.documentElement.style.setProperty('--ui-scale', uiScale);
   });
-  try { localStorage.setItem('mdv-scale', String(uiScale)); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('mde-scale', String(uiScale)); } catch (e) { /* ignore */ }
   sizeChanged('Interface ' + percent(uiScale));
 }
 
@@ -158,7 +158,7 @@ function setZoom(z) {
     zoom = z;
     content.style.setProperty('--zoom', zoom);
   });
-  try { localStorage.setItem('mdv-zoom', String(zoom)); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('mde-zoom', String(zoom)); } catch (e) { /* ignore */ }
   sizeChanged('Text ' + percent(zoom));
 }
 
@@ -505,7 +505,7 @@ function parseFrontMatter(src) {
 }
 
 let frontMatterOpen = false;
-try { frontMatterOpen = localStorage.getItem('mdv-fm') === 'open'; } catch (e) { /* ignore */ }
+try { frontMatterOpen = localStorage.getItem('mde-fm') === 'open'; } catch (e) { /* ignore */ }
 
 function frontMatterElement(meta) {
   const details = document.createElement('details');
@@ -513,7 +513,7 @@ function frontMatterElement(meta) {
   details.open = frontMatterOpen;
   details.addEventListener('toggle', () => {
     frontMatterOpen = details.open;
-    try { localStorage.setItem('mdv-fm', frontMatterOpen ? 'open' : 'closed'); } catch (e) { /* ignore */ }
+    try { localStorage.setItem('mde-fm', frontMatterOpen ? 'open' : 'closed'); } catch (e) { /* ignore */ }
   });
   const summary = document.createElement('summary');
   summary.textContent = 'Properties';
@@ -744,7 +744,7 @@ function renderTabs() {
 
 /* Reordering tabs by dragging. A custom data type keeps these drags apart from file drops. */
 
-const TAB_DRAG_TYPE = 'application/x-mdv-tab';
+const TAB_DRAG_TYPE = 'application/x-mde-tab';
 let dragTab = null;
 let dropIndex = -1;
 
@@ -810,7 +810,7 @@ function activate(tab) {
   if (active) active.scrollTop = scroller.scrollTop;
   active = tab;
   render(tab.text, tab.scrollTop);
-  document.title = tab.name + ' – Markdown Viewer';
+  document.title = tab.name + ' – Markdown Editor';
   renderTabs();
   updateNotice();
   saveSession();
@@ -831,7 +831,7 @@ function closeTab(tab) {
       return;
     }
     showEmpty();
-    document.title = 'Markdown Viewer';
+    document.title = 'Markdown Editor';
   }
   renderTabs();
   updateNotice();
@@ -1050,7 +1050,7 @@ let dbPromise = null;
 function db() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open('mdv', 1);
+      const req = indexedDB.open('mde', 1);
       req.onupgradeneeded = () => req.result.createObjectStore('session');
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -1110,12 +1110,12 @@ async function restoreSession() {
 let aboutTab = null;   // the auto-opened about.md, closed again if the first launch brings a file
 
 // New means nothing was ever stored: no saved session (not even an empty one), no recent files,
-// no settings. `mdv-seen` makes sure it happens only once, even if about.md is closed right away.
+// no settings. `mde-seen` makes sure it happens only once, even if about.md is closed right away.
 function isFirstVisit(session) {
   try {
-    if (localStorage.getItem('mdv-seen')) return false;
-    localStorage.setItem('mdv-seen', '1');
-    if (['mdv-theme', 'mdv-toc', 'mdv-wide', 'mdv-zoom', 'mdv-scale'].some((k) => localStorage.getItem(k) !== null)) return false;
+    if (localStorage.getItem('mde-seen')) return false;
+    localStorage.setItem('mde-seen', '1');
+    if (['mde-theme', 'mde-toc', 'mde-wide', 'mde-zoom', 'mde-scale'].some((k) => localStorage.getItem(k) !== null)) return false;
   } catch (e) {
     return false; // without storage it would reappear on every visit
   }

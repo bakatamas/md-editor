@@ -1,6 +1,6 @@
 ---
-title: About Markdown Viewer
-author: Markdown Viewer
+title: About Markdown Editor
+author: Markdown Editor
 tags: [about, reference, markdown]
 date: 2026-10-27
 keywords:
@@ -12,7 +12,7 @@ summary: >
   and every kind of formatting it can display.
 ---
 
-# Welcome to Markdown Viewer
+# Welcome to Markdown Editor
 
 A quiet, read-only viewer for Markdown files. This built-in about page opens on your first visit: it lists what the
 viewer can do and its keyboard shortcuts, followed by examples of every kind of formatting it can display. Jump

@@ -1,7 +1,8 @@
 {
-  "name": "Markdown Viewer",
-  "short_name": "MD Viewer",
-  "description": "Read-only Markdown viewer with tabs, themes, code highlighting, Mermaid diagrams, a table of contents and auto-refresh.",
+  "id": "./",
+  "name": "Markdown Editor",
+  "short_name": "MD Editor",
+  "description": "Markdown editor and viewer with tabs, themes, code highlighting, Mermaid diagrams, a table of contents and auto-refresh.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

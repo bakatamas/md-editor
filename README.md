@@ -2,20 +2,21 @@
   <img src="icons/icon.svg" width="96" height="96" alt="">
 </p>
 
-<h1 align="center">Markdown Viewer</h1>
+<h1 align="center">Markdown Editor</h1>
 
 <p align="center">
+  <em>Work in progress: a fork of <a href="https://github.com/bakatamas/md-viewer">Markdown Viewer</a> that is getting an editor panel. Until then it works as the viewer.</em><br><br>
   A quiet, read-only Markdown viewer that runs in your browser and installs as an app.<br>
   Open your <code>.md</code> files, read them comfortably, and see changes the moment you save.
 </p>
 
 <p align="center">
-  <a href="https://randomblog.hu/tools/md-viewer/"><strong>Open Markdown Viewer →</strong></a>
+  <a href="https://randomblog.hu/tools/md-editor/"><strong>Open Markdown Editor →</strong></a>
 </p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" alt="Markdown Viewer showing its about page, with tabs, the Contents sidebar, callouts and a highlighted code block">
+  <img src="docs/screenshot-light.png" alt="Markdown Editor showing its about page, with tabs, the Contents sidebar, callouts and a highlighted code block">
 </picture>
 
 ## Why
@@ -73,7 +74,7 @@ Use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd> on a Mac. The [about page](about.m
 
 ## Browser support
 
-Markdown Viewer works in any modern browser. Chrome and Edge get the most out of it, because they let a web page
+Markdown Editor works in any modern browser. Chrome and Edge get the most out of it, because they let a web page
 keep access to a file you opened. That's what makes these work:
 
 - auto-refresh when a file is saved
@@ -87,10 +88,10 @@ contents, not its folder. Images from the web work.
 
 ## Install as an app
 
-1. Open [Markdown Viewer](https://randomblog.hu/tools/md-viewer/) in Chrome or Edge.
+1. Open [Markdown Editor](https://randomblog.hu/tools/md-editor/) in Chrome or Edge.
 2. Click the install icon at the right end of the address bar, or open the browser menu and choose
    *Cast, save and share → Install page as app*.
-3. To open `.md` files with a double-click, set Markdown Viewer as the default app for Markdown files in your
+3. To open `.md` files with a double-click, set Markdown Editor as the default app for Markdown files in your
    operating system. The first time, the browser asks whether the app may open the file.
 
 ## Running it yourself
@@ -99,8 +100,8 @@ It's plain HTML, CSS and JavaScript, with no build step and no dependencies to i
 the jsDelivr CDN at pinned versions.
 
 ```sh
-git clone https://github.com/bakatamas/md-viewer.git
-cd md-viewer
+git clone https://github.com/bakatamas/md-editor.git
+cd md-editor
 python3 -m http.server 8000
 ```
 

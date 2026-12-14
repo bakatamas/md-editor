@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Markdown Viewer</title>
+  <title>Markdown Editor</title>
   <meta id="theme-color" name="theme-color" content="#22262e">
   <script>
     // Apply the saved theme and interface scale before first paint; app.js validates them.
     (function () {
       var t = null, s = NaN;
-      try { t = localStorage.getItem('mdv-theme'); s = parseFloat(localStorage.getItem('mdv-scale')); } catch (e) { /* storage unavailable */ }
+      try { t = localStorage.getItem('mde-theme'); s = parseFloat(localStorage.getItem('mde-scale')); } catch (e) { /* storage unavailable */ }
       if (!/^(dark|light)-[a-z]+$/.test(t || '')) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark-slate' : 'light-snow';
       document.documentElement.dataset.theme = t;
       if (s >= 0.8 && s <= 3) // the range of SCALE_STEPS in app.js
@@ -57,7 +57,7 @@
     <button id="size-btn" class="btn icon" type="button" popovertarget="size-panel" title="Text and interface size" aria-label="Text and interface size">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M2.5 19 8 5l5.5 14M4.6 13.8h6.8M14 19l3.5-8.5L21 19M15.3 16h4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <button id="about-btn" class="btn icon" type="button" title="About, features and shortcuts" aria-label="About Markdown Viewer">
+    <button id="about-btn" class="btn icon" type="button" title="About, features and shortcuts" aria-label="About Markdown Editor">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.15" fill="currentColor"/></svg>
     </button>
   </header>
