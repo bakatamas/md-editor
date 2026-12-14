@@ -45,7 +45,8 @@ let renderGen = 0;          // lets an in-flight Mermaid render notice it has be
 const themeSelect = $('theme-select');
 const THEMES = [...themeSelect.options].map((o) => o.value);
 let theme = document.documentElement.dataset.theme;
-if (!THEMES.includes(theme)) theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark-slate' : 'light-snow';
+const DEFAULT_THEME = 'dark-carbon'; // also in the inline script in index.html
+if (!THEMES.includes(theme)) theme = DEFAULT_THEME;
 
 function isDark() {
   return theme.startsWith('dark');

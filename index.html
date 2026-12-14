@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Markdown Editor</title>
-  <meta id="theme-color" name="theme-color" content="#22262e">
+  <meta id="theme-color" name="theme-color" content="#1b1b1b">
   <script>
     // Apply the saved theme and interface scale before first paint; app.js validates them.
     (function () {
       var t = null, s = NaN;
       try { t = localStorage.getItem('mde-theme'); s = parseFloat(localStorage.getItem('mde-scale')); } catch (e) { /* storage unavailable */ }
-      if (!/^(dark|light)-[a-z]+$/.test(t || '')) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark-slate' : 'light-snow';
+      if (!/^(dark|light)-[a-z]+$/.test(t || '')) t = 'dark-carbon'; // the default, also DEFAULT_THEME in app.js
       document.documentElement.dataset.theme = t;
       if (s >= 0.8 && s <= 3) // the range of SCALE_STEPS in app.js
         document.documentElement.style.setProperty('--ui-scale', s);
