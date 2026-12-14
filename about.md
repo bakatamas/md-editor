@@ -46,7 +46,10 @@ reopen it any time with the **ⓘ** button at the top right.
 - The preview follows your typing, a moment after you stop.
 - **Toolbar**: headings, bold, italic, strikethrough, inline code, bulleted, numbered and task lists, code blocks,
   quotes, callouts, links, tables, horizontal rules, Mermaid diagrams and math. A button works on the selected text
-  or lines, and a second click undoes the formatting where it can. <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes it too.
+  or lines, and a second click undoes the formatting where it can.
+- **Undo**: <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes typing a word at a time and each toolbar action in one step;
+  <kbd>Ctrl</kbd> <kbd>Y</kbd> or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> redoes. Every tab keeps its own history while
+  the app is open, even when you switch tabs; loading a newer version from disk can be undone too.
 - **Lists**: <kbd>Enter</kbd> starts the next item (numbers count on, checkboxes start empty), and <kbd>Enter</kbd>
   on an empty item ends the list. Quotes continue the same way.
 - **Saving**: <kbd>Ctrl</kbd> <kbd>S</kbd> or the **Save** button writes a file you opened back to disk; the first time,
@@ -95,6 +98,7 @@ On a Mac, use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
 | <kbd>Ctrl</kbd> <kbd>S</kbd> | Save | |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Save as | |
 | <kbd>Ctrl</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>I</kbd> in the editor | Bold / italic | |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Y</kbd> in the editor | Undo / redo (also <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>) | |
 | <kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd> in the editor | Indent / outdent (the selected lines, or a list item) | |
 | <kbd>Esc</kbd>, then <kbd>Tab</kbd>, in the editor | Move on from the editor (<kbd>Tab</kbd> alone indents) | |
 | <kbd>Ctrl</kbd> <kbd>W</kbd> | Close the current document (closes the window when none is open) | ✓ |

@@ -1342,7 +1342,7 @@ function renderRecent() {
 /* ---------- Editor panel ---------- */
 
 // One textarea serves every tab: `editorTab` is the tab whose text it holds. Switching tabs swaps the text in,
-// which also resets the browser's undo history (it belongs to the textarea, not to the tab).
+// which wipes the browser's own undo history, so the app keeps one per tab instead (see "Undo history").
 let editorTab = null;
 let renderTimer = 0;
 const RENDER_DELAY = 200;   // ms after the last keystroke before the preview is re-rendered
@@ -1353,8 +1353,11 @@ const editorShown = () => !!(active && active.editing && editorTab === active &&
 
 // Read from disk: line ends are normalized to \n (as a textarea would), and remembered for saving
 function setTabText(tab, raw) {
+  const text = raw.replace(/\r\n?/g, '\n');
+  // Once the tab has been edited, replacing its text with the disk version can be undone too
+  if (tab.history && text !== tab.text) pushUndo(tab, snapshot(tab));
   tab.crlf = raw.includes('\r\n');
-  tab.text = raw.replace(/\r\n?/g, '\n');
+  tab.text = text;
   tab.dirty = false;
   tab.baseText = null;
   tab.conflict = false;
@@ -1440,6 +1443,7 @@ $('new-btn').addEventListener('click', newDocument);
 editor.addEventListener('input', () => {
   const tab = editorTab;
   if (!tab) return;
+  undoHistory(tab).lastPos = editor.selectionStart;
   if (!tab.untitled && !tab.dirty) tab.baseText = tab.text;
   tab.text = editor.value;
   updateDirty(tab);
@@ -1459,6 +1463,87 @@ function updateDirty(tab) {
 function editorTextChanged() {
   updateCounts();
   markAnchorsStale();
+}
+
+/* Undo history, one per tab, kept by the app: the textarea's own history is lost whenever another tab's text
+   is swapped in. A snapshot of the text and selection is taken before each change. Typing and deleting are
+   grouped like in the browser (a word at a time, a pause or a cursor move starts a new step); every toolbar
+   action, key command and paste is a step of its own. Not saved with the session. */
+
+const UNDO_MAX_STEPS = 200;
+const UNDO_MAX_CHARS = 20e6;   // all snapshots of a tab together; the oldest go first
+
+const undoHistory = (tab) => tab.history || (tab.history = { undo: [], redo: [], lastKind: null, lastTime: 0, lastPos: -1 });
+
+function snapshot(tab) {
+  return tab === editorTab
+    ? { text: editor.value, s: editor.selectionStart, e: editor.selectionEnd }
+    : { text: tab.text, s: tab.selStart || 0, e: tab.selEnd || 0 };
+}
+
+function pushUndo(tab, snap) {
+  const h = undoHistory(tab);
+  h.undo.push(snap);
+  let chars = h.undo.reduce((n, x) => n + x.text.length, 0);
+  while (h.undo.length > 1 && (h.undo.length > UNDO_MAX_STEPS || chars > UNDO_MAX_CHARS)) chars -= h.undo.shift().text.length;
+  h.redo.length = 0;
+  h.lastKind = null;
+}
+
+// Called before a change. kind: 'type' or 'delete' may join the previous step, anything else starts its own.
+function recordChange(kind) {
+  const tab = editorTab;
+  if (!tab) return;
+  const h = undoHistory(tab);
+  const now = Date.now();
+  const caret = editor.selectionStart === editor.selectionEnd ? editor.selectionStart : -1;
+  const joins = (kind === 'type' || kind === 'delete') && kind === h.lastKind && now - h.lastTime < 1000 && caret === h.lastPos;
+  if (!joins) pushUndo(tab, snapshot(tab));
+  h.redo.length = 0;
+  h.lastKind = kind;
+  h.lastTime = now;
+}
+
+let applyingHistory = false;
+editor.addEventListener('beforeinput', (e) => {
+  if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+    // The right-click menu's Undo/Redo; the keys are handled in keydown
+    e.preventDefault();
+    stepHistory(e.inputType === 'historyUndo' ? 'undo' : 'redo');
+    return;
+  }
+  if (applyingHistory || replacing) return;
+  const type = e.inputType;
+  const kind = type === 'insertText' || type === 'insertCompositionText' ? 'type' : type.startsWith('delete') && !/ByDrag|ByCut/.test(type) ? 'delete' : 'other';
+  recordChange(kind);
+  // A space or line end closes the word: the next one is a new step
+  if (kind === 'type' && /\s/.test(e.data || '')) undoHistory(editorTab).lastKind = null;
+});
+
+// Undo or redo one step: only the part that differs is replaced, so the cursor lands where the change was
+function stepHistory(dir) {
+  const tab = editorTab;
+  if (!tab) return;
+  const h = undoHistory(tab);
+  const from = dir === 'undo' ? h.undo : h.redo;
+  const to = dir === 'undo' ? h.redo : h.undo;
+  if (!from.length) return;
+  const snap = from.pop();
+  to.push(snapshot(tab));
+  const cur = editor.value;
+  const next = snap.text;
+  const max = Math.min(cur.length, next.length);
+  let a = 0;
+  while (a < max && cur[a] === next[a]) a++;
+  let b = 0;
+  while (b < max - a && cur[cur.length - 1 - b] === next[next.length - 1 - b]) b++;
+  applyingHistory = true;
+  try {
+    replaceRange(a, cur.length - b, next.slice(a, next.length - b), snap.s - a, snap.e - a);
+  } finally {
+    applyingHistory = false;
+  }
+  h.lastKind = null;
 }
 
 /* Word and character count, plus the selection's */
@@ -1516,17 +1601,24 @@ spellLang.addEventListener('change', () => {
   editor.focus({ preventScroll: true });
 });
 
-/* Changing the text. Everything goes through execCommand('insertText'), so Ctrl+Z undoes it like typing;
-   setRangeText is only a fallback where execCommand doesn't work on a textarea. */
+/* Changing the text. Everything goes through replaceRange, which records an undo step and uses
+   execCommand('insertText') (setRangeText only where that doesn't work on a textarea). */
 
+let replacing = false;
 function replaceRange(start, end, text, selStart = text.length, selEnd = selStart) {
   editor.focus({ preventScroll: true });
+  if (!applyingHistory) recordChange('other'); // one undo step per command
   editor.setSelectionRange(start, end);
-  const done = text ? document.execCommand('insertText', false, text)
-    : (start === end || document.execCommand('delete'));
-  if (!done) {
-    editor.setRangeText(text, start, end, 'end');
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  replacing = true; // execCommand fires no beforeinput in Chrome, but don't count on it
+  try {
+    const done = text ? document.execCommand('insertText', false, text)
+      : (start === end || document.execCommand('delete'));
+    if (!done) {
+      editor.setRangeText(text, start, end, 'end');
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  } finally {
+    replacing = false;
   }
   editor.setSelectionRange(start + selStart, start + selEnd);
 }
@@ -1697,6 +1789,12 @@ editor.addEventListener('keydown', (e) => {
     return;
   }
   tabLeaves = false;
+  const k = e.key.toLowerCase();
+  if (mod && !e.altKey && (k === 'z' || (k === 'y' && !e.shiftKey))) {
+    e.preventDefault();
+    stepHistory(k === 'z' && !e.shiftKey ? 'undo' : 'redo');
+    return;
+  }
   if (mod && !e.altKey && !e.shiftKey && (e.key === 'b' || e.key === 'i' || e.key === 'B' || e.key === 'I')) {
     e.preventDefault();
     wrap(e.key.toLowerCase() === 'b' ? '**' : '*');
