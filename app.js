@@ -459,6 +459,12 @@ function loadMermaid() {
   return loadScript(MERMAID_URL).then(() => window.mermaid);
 }
 
+// A second marked, only for scroll sync to read the source's block structure (buildAnchors). Its own copies of
+// the extensions keep their own state: marked-footnote's is global per copy and only reset by a full
+// marked.parse, so tokenizing with the renderer's copy would break its next render.
+const blockMarked = new marked.Marked({ gfm: true });
+const useExtension = (make) => { marked.use(make()); blockMarked.use(make()); };
+
 // marked extensions, loaded the first time a document looks like it needs them. Until then the
 // document renders without them and is re-rendered once they're in.
 const extensions = [
@@ -466,7 +472,7 @@ const extensions = [
     test: /\[\^[^\]\s]+\]/, // footnote reference or definition
     load: async () => {
       await loadScript(FOOTNOTE_URL);
-      marked.use(window.markedFootnote({ description: 'Footnotes' }));
+      useExtension(() => window.markedFootnote({ description: 'Footnotes' }));
     },
   },
   {
@@ -482,7 +488,7 @@ const extensions = [
       }
       await loadScript(KATEX_URL);
       await loadScript(MARKED_KATEX_URL);
-      marked.use(window.markedKatex({ throwOnError: false }));
+      useExtension(() => window.markedKatex({ throwOnError: false }));
     },
   },
 ];
@@ -2201,12 +2207,13 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 /* Scroll sync. The pane the user is scrolling leads and the other one follows, so they never fight.
-   Proportional: the same fraction of each. By headings: each heading in the source lines up with the
-   rendered heading, interpolating in between (more accurate with diagrams and images). */
+   By content (the default, stored as 'heading', its old name): every block in the source (heading, paragraph,
+   list item, code block, table, diagram, formula) lines up with what it rendered to, interpolating in between.
+   Proportional: the same fraction of each, which drifts wherever the two differ in height (diagrams, images). */
 
 const syncSelect = $('sync-mode');
-let syncMode = 'proportional';
-try { if (localStorage.getItem('mde-sync') === 'heading') syncMode = 'heading'; } catch (e) { /* ignore */ }
+let syncMode = 'heading';
+try { if (localStorage.getItem('mde-sync') === 'proportional') syncMode = 'proportional'; } catch (e) { /* ignore */ }
 syncSelect.value = syncMode;
 syncSelect.addEventListener('change', () => {
   syncMode = syncSelect.value;
@@ -2237,7 +2244,7 @@ function syncNow() {
   if (!bothShown()) return;
   const from = leader;
   const to = from === editor ? scroller : editor;
-  const y = syncMode === 'heading' ? mapByHeadings(from, from.scrollTop) : mapProportional(from, to);
+  const y = syncMode === 'heading' ? mapByAnchors(from, from.scrollTop) : mapProportional(from, to);
   if (Math.abs(to.scrollTop - y) >= 1) to.scrollTop = y;
 }
 
@@ -2257,7 +2264,7 @@ function markAnchorsStale() { anchors = null; }
 new ResizeObserver(() => { markAnchorsStale(); scheduleSync(); }).observe(editor);
 new ResizeObserver(() => { if (editorShown()) { markAnchorsStale(); scheduleSync(); } }).observe(content);
 
-function mapByHeadings(from, y) {
+function mapByAnchors(from, y) {
   if (!anchors) anchors = buildAnchors();
   const [a, b] = from === editor ? [anchors.src, anchors.dst] : [anchors.dst, anchors.src];
   let i = 1;
@@ -2267,34 +2274,99 @@ function mapByHeadings(from, y) {
   return b[i - 1] + t * (b[i] - b[i - 1]);
 }
 
-// Headings in the source and in the preview are paired by their text (a few may be missing on either side:
-// a heading inside a code block, one made by an extension), then turned into scroll positions.
-const normHeading = (t) => t.toLowerCase().replace(/\]\([^)]*\)/g, ']').replace(/[^\p{L}\p{N}]+/gu, '');
+// What a top-level token renders to, as a test on the preview's top-level elements (null: nothing in place, like
+// link definitions, footnotes, which go to the end, and blank lines)
+function blockMatcher(t) {
+  switch (t.type) {
+    case 'heading': return (el) => el.tagName === 'H' + t.depth;
+    case 'paragraph': return (el) => el.tagName === 'P';
+    case 'list': return (el) => el.tagName === (t.ordered ? 'OL' : 'UL');
+    case 'blockquote': return (el) => el.tagName === 'BLOCKQUOTE';
+    case 'table': return (el) => el.tagName === 'TABLE';
+    case 'hr': return (el) => el.tagName === 'HR';
+    case 'code': return (el) => el.matches(t.lang === 'mermaid' ? '.mermaid' : '.code-block, pre');
+    case 'blockKatex': return (el) => el.matches('.katex-display, .katex');
+    case 'html': {
+      const m = /^\s*<([a-z][\w-]*)/i.exec(t.raw);
+      return m ? (el) => el.tagName === m[1].toUpperCase() : null;
+    }
+    default: return null;
+  }
+}
 
+const SOURCE_TOKENS = new Set(['space', 'def', 'footnote', 'heading', 'paragraph', 'list', 'blockquote', 'table', 'hr',
+  'code', 'blockKatex', 'html']);
+
+// Source blocks are paired with the rendered elements in order (a few may be missing on either side: raw HTML,
+// a block an extension renders differently), list items with list items, then turned into scroll positions.
 function buildAnchors() {
   const srcMax = Math.max(0, editor.scrollHeight - editor.clientHeight);
   const dstMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
   const src = [0];
   const dst = [0];
-  const fromSource = sourceHeadings(editor.value);
-  const rendered = docHeadings('h1, h2, h3, h4, h5, h6');
-  const pairs = [];
-  let j = 0;
-  for (const h of fromSource) {
-    const key = normHeading(h.text);
-    for (let k = j; k < Math.min(rendered.length, j + 4); k++) {
-      if (normHeading(headingText(rendered[k])) === key) {
-        pairs.push([h.line, rendered[k]]);
-        j = k + 1;
-        break;
-      }
+  const text = editor.value;
+  const { body } = splitFrontMatter(text);
+  const bodyStart = text.length - body.length;
+  const pairs = [];   // [offset in text, element]
+  const kids = [...content.children].filter((el) => !el.matches('.front-matter, .footnotes'));
+  let tokens = [];
+  // Block level only (inline tokens aren't needed), with blockMarked's extensions. Their walkTokens then resets
+  // marked-footnote's state, as a marked.parse would.
+  try {
+    tokens = new blockMarked.Lexer(blockMarked.defaults).blockTokens(body);
+  } catch (e) { /* only the ends are anchored */ } finally {
+    if (blockMarked.defaults.walkTokens) blockMarked.walkTokens([{ type: 'space', raw: '' }], blockMarked.defaults.walkTokens);
+  }
+  let pos = 0;        // where the next token's source is searched from
+  let k = 0;          // the next unpaired element
+  let skipUntil = null;
+  for (const t of tokens) {
+    if (!SOURCE_TOKENS.has(t.type) || !t.raw) continue;   // e.g. marked-footnote's 'footnotes', not source text
+    const at = body.startsWith(t.raw, pos) ? pos : body.indexOf(t.raw, pos);
+    if (at < 0) continue;
+    pos = at + t.raw.length;
+    if (skipUntil) {        // inside raw HTML like <details>: its contents render inside that element
+      if (t.type === 'html' && skipUntil.test(t.raw)) skipUntil = null;
+      continue;
+    }
+    if (t.type === 'html' && /^\s*<\//.test(t.raw)) continue;
+    const match = blockMatcher(t);
+    if (!match) continue;
+    let found = -1;
+    for (let j = k; j < Math.min(kids.length, k + 4); j++) if (match(kids[j])) { found = j; break; }
+    if (t.type === 'html') {
+      const tag = /^\s*<([a-z][\w-]*)/i.exec(t.raw)[1];
+      if (!new RegExp('</' + tag + '\\s*>', 'i').test(t.raw)) skipUntil = new RegExp('</' + tag + '\\s*>', 'i');
+    }
+    if (found < 0) continue;
+    const el = kids[found];
+    k = found + 1;
+    pairs.push([bodyStart + at, el]);
+    if (t.type === 'list') {
+      const lis = [...el.children].filter((c) => c.tagName === 'LI');
+      let ip = at;
+      t.items.forEach((item, n) => {
+        const iat = body.indexOf(item.raw, ip);
+        if (iat < 0 || !lis[n]) return;
+        ip = iat + item.raw.length;
+        if (n > 0) pairs.push([bodyStart + iat, lis[n]]);
+      });
     }
   }
-  const lineTops = editorLineTops(pairs.map((p) => p[0]));
+  // Offsets to line numbers, in one pass
+  const offsets = pairs.map((p) => p[0]);
+  const lineOf = [];
+  let line = 0;
+  let from = 0;
+  offsets.forEach((o) => {
+    for (let i = text.indexOf('\n', from); i !== -1 && i < o; i = text.indexOf('\n', i + 1)) { line++; from = i + 1; }
+    lineOf.push(line);
+  });
+  const lineTops = editorLineTops(lineOf);
   const base = scroller.getBoundingClientRect().top - scroller.scrollTop;
-  pairs.forEach(([, h], i) => {
+  pairs.forEach(([, el], i) => {
     const sy = lineTops[i];
-    const dy = h.getBoundingClientRect().top - base;
+    const dy = el.getBoundingClientRect().top - base;
     // Keep both lists increasing and inside the scroll range, or the interpolation would go backwards
     if (sy > src[src.length - 1] && dy > dst[dst.length - 1] && sy < srcMax && dy < dstMax) {
       src.push(sy);
@@ -2304,32 +2376,6 @@ function buildAnchors() {
   src.push(Math.max(srcMax, src[src.length - 1] + 1));
   dst.push(Math.max(dstMax, dst[dst.length - 1] + 1));
   return { src, dst };
-}
-
-// ATX (# Title) and setext (Title / ===) headings, outside code fences and front matter
-function sourceHeadings(text) {
-  const lines = text.split('\n');
-  const out = [];
-  const { meta, body } = splitFrontMatter(text);
-  let i = meta ? text.slice(0, text.length - body.length).split('\n').length - 1 : 0;
-  let fence = null;
-  for (; i < lines.length; i++) {
-    const l = lines[i];
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(l);
-    if (fence) {
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !l.slice(f[0].length).trim()) fence = null;
-      continue;
-    }
-    if (f) { fence = f[1]; continue; }
-    const m = /^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l);
-    if (m) { out.push({ line: i, text: m[1] || '' }); continue; }
-    if (l.trim() && i + 1 < lines.length && /^ {0,3}(=+|-+)[ \t]*$/.test(lines[i + 1])
-        && !/^\s*([-*+]\s|\d+[.)]\s|>|\|)/.test(l) && !(i > 0 && lines[i - 1].trim())) {
-      out.push({ line: i, text: l.trim() });
-      i++;
-    }
-  }
-  return out;
 }
 
 // Where given source lines start inside the textarea (in its scroll coordinates). Wrapped lines make this
