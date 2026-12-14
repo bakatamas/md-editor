@@ -27,6 +27,10 @@ your scroll position.
 Your files never leave your computer. The viewer reads them directly in the browser; there's no server, no upload
 and no account.
 
+Want to make changes without switching apps? [Markdown Editor](https://github.com/bakatamas/md-editor) is the same
+app with an editor panel next to the preview: a formatting toolbar, list-aware keys, scroll sync and saving back to
+the file. The two are kept in sync, so they read and display files the same way.
+
 ## Features
 
 **Opening files**
