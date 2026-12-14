@@ -1,5 +1,5 @@
 // Bump VERSION whenever you change any app file, so clients pick up the new shell.
-const VERSION = 'mdv-v32';
+const VERSION = 'mdv-v33';
 // md-editor runs on the same origin (randomblog.hu/tools/md-editor/) and shares the Cache Storage, so only
 // this app's own caches (this prefix) may be deleted.
 const PREFIX = 'mdv-';
@@ -16,14 +16,30 @@ const SHELL = [
   'icons/icon.svg',
   'icons/favicon-32.png',
   'icons/apple-touch-icon.png',
+  // The libraries index.html loads (same URLs, pinned): otherwise the first visit, which runs before the
+  // worker controls the page, leaves them uncached and the app can't start offline
+  'https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github.min.css',
+  'https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github-dark.min.css',
+  'https://cdn.jsdelivr.net/npm/marked@18.1.2/lib/marked.umd.js',
+  'https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js',
+  'https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js',
 ];
+
+// The site's bot check can answer any request with an HTML page (status 200). Never store that in place
+// of a script, stylesheet or other file.
+const htmlInstead = (res) => /\.(js|css|md|png|svg|webmanifest)$/i.test(new URL(res.url).pathname)
+  && /text\/html/i.test(res.headers.get('content-type') || '');
 
 // The shell is fetched past the browser's HTTP cache. Otherwise a heuristically "fresh" old copy of one
 // file (servers like python's http.server send no Cache-Control) can be cached next to new copies of the
 // others, e.g. a new index.html with an old app.js.
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION)
-    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then((c) => Promise.all(SHELL.map(async (u) => {
+      const res = await fetch(new Request(u, { cache: 'reload' }));
+      if (!res.ok || htmlInstead(res)) throw new Error('Could not cache ' + u);
+      await c.put(u, res);
+    })))
     .then(() => self.skipWaiting()));
 });
 
@@ -59,12 +75,15 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(VERSION).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: sameOrigin });
+      let stored = null;
       const network = revalidate(req, sameOrigin)
         .then((res) => {
-          if (res.ok) cache.put(req, res.clone());
+          if (res.ok && !htmlInstead(res)) stored = cache.put(req, res.clone());
           return res;
         })
         .catch(() => cached);
+      // Answered from the cache: keep the worker alive until the fresh copy is stored
+      event.waitUntil(network.then(() => stored).catch(() => {}));
       return cached || network;
     })
   );

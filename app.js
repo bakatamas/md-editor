@@ -301,10 +301,18 @@ function scrollToAnchor(e) {
   const target = id && document.getElementById(id);
   if (!target || !content.contains(target)) return;
   e.preventDefault();
+  lastUserScroll = performance.now();
   target.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
   if (e.detail) focusDocument(); // a clicked TOC link would otherwise keep focus in the sidebar
 }
 toc.addEventListener('click', scrollToAnchor);
+
+// When the user last scrolled the document themselves. A Mermaid render that finishes later (its download
+// can take seconds) only puts the old position back if they haven't.
+let lastUserScroll = 0;
+for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
+  scroller.addEventListener(type, () => { lastUserScroll = performance.now(); }, { passive: true });
+}
 content.addEventListener('click', scrollToAnchor);
 
 /* ---------- Rendering ---------- */
@@ -330,13 +338,20 @@ function headingText(h) {
   return clone.textContent;
 }
 
+// Ids are unique and never one of the app's own (#notice, #toc, …): a heading "Notice" would otherwise
+// send its TOC link to the hidden notice bar. An id written in the document's own HTML is kept when free.
 function addHeadingIds() {
-  const used = new Map();
+  const appId = (id) => { const el = document.getElementById(id); return !!el && !content.contains(el); };
+  const used = new Set();
   for (const h of docHeadings('h1, h2, h3, h4, h5, h6')) {
-    const base = slugify(headingText(h));
-    const n = used.get(base) || 0;
-    used.set(base, n + 1);
-    h.id = n ? `${base}-${n}` : base;
+    let id = h.getAttribute('id');
+    if (!id || used.has(id) || appId(id)) {
+      const base = slugify(headingText(h));
+      id = base;
+      for (let n = 1; used.has(id) || appId(id); n++) id = `${base}-${n}`;
+    }
+    used.add(id);
+    h.id = id;
   }
 }
 
@@ -577,7 +592,23 @@ function addCopyButton(pre) {
   wrap.append(pre, btn);
 }
 
+// Rendered diagrams by theme and source. A re-render (auto-refresh, extensions loading) reuses them, so
+// unchanged diagrams don't flicker through their source text.
+const mermaidCache = new Map();
+const MERMAID_CACHE_MAX = 50;
+const mermaidKey = (src) => (isDark() ? 'd' : 'l') + '\n' + src;
+
+function placeDiagram(el, svg) {
+  el.innerHTML = svg;
+  // Mermaid caps the SVG's width at its natural size in px. Rescale that with the interface scale
+  // (rem) and text zoom. Not em: the SVG's own stylesheet sets its font-size to 16px.
+  const diagram = el.querySelector('svg');
+  const w = diagram && diagram.viewBox.baseVal && diagram.viewBox.baseVal.width;
+  if (w) diagram.style.maxWidth = `calc(${w / 16}rem * var(--zoom, 1))`;
+}
+
 async function renderMermaid(blocks, scrollTop, gen) {
+  const started = performance.now();
   let mermaid;
   try {
     mermaid = await loadMermaid();
@@ -591,12 +622,10 @@ async function renderMermaid(blocks, scrollTop, gen) {
     const src = el.dataset.source;
     try {
       const { svg } = await mermaid.render('mmd-' + (++mermaidCounter), src);
-      el.innerHTML = svg;
-      // Mermaid caps the SVG's width at its natural size in px. Rescale that with the interface scale
-      // (rem) and text zoom. Not em: the SVG's own stylesheet sets its font-size to 16px.
-      const diagram = el.querySelector('svg');
-      const w = diagram && diagram.viewBox.baseVal && diagram.viewBox.baseVal.width;
-      if (w) diagram.style.maxWidth = `calc(${w / 16}rem * var(--zoom, 1))`;
+      mermaidCache.delete(mermaidKey(src));
+      mermaidCache.set(mermaidKey(src), svg);
+      if (mermaidCache.size > MERMAID_CACHE_MAX) mermaidCache.delete(mermaidCache.keys().next().value);
+      placeDiagram(el, svg);
     } catch (e) {
       el.classList.add('mermaid-error');
       el.textContent = 'Mermaid error: ' + (e && e.message ? e.message : e) + '\n\n' + src;
@@ -604,7 +633,7 @@ async function renderMermaid(blocks, scrollTop, gen) {
   }
   // Diagrams change the page height, so restore the position once they're in
   if (gen === renderGen) {
-    scroller.scrollTop = scrollTop;
+    if (lastUserScroll < started) scroller.scrollTop = scrollTop;
     updateCurrentSection();
   }
 }
@@ -616,7 +645,7 @@ function render(text, scrollTop) {
   if (loading) loading.then(() => { if (gen === renderGen) render(text, scroller.scrollTop); }, (e) => console.warn(e));
 
   const html = marked.parse(body, { gfm: true });
-  content.innerHTML = DOMPurify.sanitize(html);
+  content.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ['style'] }); // a <style> would restyle the app
   if (meta) content.prepend(frontMatterElement(meta));
 
   styleAlerts();
@@ -629,9 +658,13 @@ function render(text, scrollTop) {
       const div = document.createElement('div');
       div.className = 'mermaid';
       div.dataset.source = code.textContent;
-      div.textContent = code.textContent;
       code.parentElement.replaceWith(div);
-      mermaidBlocks.push(div);
+      const cached = mermaidCache.get(mermaidKey(code.textContent));
+      if (cached) placeDiagram(div, cached);
+      else {
+        div.textContent = code.textContent;
+        mermaidBlocks.push(div);
+      }
     } else {
       // Only highlight a known, named language: without one hljs guesses, and colours plain text randomly
       const lang = (/\blanguage-(\S+)/.exec(code.className) || [])[1];
@@ -640,8 +673,10 @@ function render(text, scrollTop) {
     }
   }
 
+  // Every link but in-page ones opens a new window, so following one never replaces the app (an installed
+  // app has no Back button). Relative links can't resolve against the file's folder anyway.
   for (const a of content.querySelectorAll('a[href]')) {
-    if (/^https?:/i.test(a.getAttribute('href'))) {
+    if (!/^(#|mailto:|tel:)/i.test(a.getAttribute('href'))) {
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
     }
@@ -887,7 +922,9 @@ async function openPicker(fromPointer) {
         types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.mdown', '.mkd'], 'text/plain': ['.txt'] } }],
         excludeAcceptAllOption: false,
       });
-      for (const h of handles) await openWithHandle(h);
+      for (const h of handles) {
+        try { await openWithHandle(h); } catch (err) { console.warn(err); }
+      }
       focusDocument();
     } catch (e) {
       if (e.name !== 'AbortError') console.error(e);
@@ -980,7 +1017,7 @@ window.addEventListener('drop', async (e) => {
       if (handle && handle.kind === 'file') await openWithHandle(handle);
       else if (file && !handle) await openFile(file, null); // a dropped folder has a handle of kind 'directory'
     } catch (err) {
-      if (file) await openFile(file, null);
+      try { if (file) await openFile(file, null); } catch (err2) { console.warn(err2); }
     }
   }
   focusDocument();
@@ -1100,7 +1137,18 @@ async function restoreSession() {
     return;
   }
   const restored = data.tabs.map((t) => ({ ...t, id: ++tabCounter, handle: t.handle || null, unavailable: false, needsPermission: false }));
-  tabs.unshift(...restored); // in case files were opened while this was loading
+  // Files may have been opened while this was loading: a restored copy of one of those is dropped,
+  // unless it holds unsaved edits
+  const opened = tabs.filter((t) => t.handle);
+  const kept = [];
+  for (const t of restored) {
+    let dup = false;
+    for (const o of t.handle && !t.dirty ? opened : []) {
+      try { if (await o.handle.isSameEntry(t.handle)) dup = true; } catch (e) { /* ignore */ }
+    }
+    if (!dup) kept.push(t);
+  }
+  tabs.unshift(...kept);
   if (!active) activate(restored[data.active] || restored[0]);
   else { renderTabs(); saveSession(); }
 }
@@ -1115,7 +1163,7 @@ function isFirstVisit(session) {
   try {
     if (localStorage.getItem('mdv-seen')) return false;
     localStorage.setItem('mdv-seen', '1');
-    if (['mdv-theme', 'mdv-toc', 'mdv-wide', 'mdv-zoom', 'mdv-scale'].some((k) => localStorage.getItem(k) !== null)) return false;
+    if (['mdv-theme', 'mdv-toc', 'mdv-wide', 'mdv-zoom', 'mdv-scale', 'mdv-fm'].some((k) => localStorage.getItem(k) !== null)) return false;
   } catch (e) {
     return false; // without storage it would reappear on every visit
   }
@@ -1127,7 +1175,13 @@ function isFirstVisit(session) {
 // `builtin` (and saved that way), so a user's own file called about.md is never mistaken for it.
 const isAboutTab = (t) => t.builtin === 'about';
 
-async function openAbout() {
+let aboutLoading = null;
+function openAbout() {
+  if (!aboutLoading) aboutLoading = openAboutNow().finally(() => { aboutLoading = null; });
+  return aboutLoading;
+}
+
+async function openAboutNow() {
   try {
     const res = await fetch(ABOUT_URL);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1196,9 +1250,11 @@ async function addRecentNow(handle) {
 }
 
 function removeRecent(entry) {
-  recent = recent.filter((r) => r !== entry);
-  saveRecent();
-  renderRecent();
+  recentQueue = recentQueue.then(() => {
+    recent = recent.filter((r) => r !== entry);
+    saveRecent();
+    renderRecent();
+  }).catch((e) => console.warn(e));
 }
 
 function formatOpened(ms) {
