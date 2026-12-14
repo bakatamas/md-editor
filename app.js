@@ -312,6 +312,7 @@ function scrollToAnchor(e) {
   const target = id && document.getElementById(id);
   if (!target || !content.contains(target)) return;
   e.preventDefault();
+  leader = scroller; // the preview moves, so an open editor follows it (scroll sync)
   target.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
   if (e.detail) focusDocument(); // a clicked TOC link would otherwise keep focus in the sidebar
 }
