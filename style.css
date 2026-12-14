@@ -145,6 +145,11 @@ body {
 .btn.icon { display: flex; align-items: center; padding: 0.25rem 0.375rem; color: var(--accent); flex-shrink: 0; }
 .btn.icon svg { width: 1.25rem; height: 1.25rem; } /* overrides the width/height attributes, which are px */
 #wide-btn, #size-btn, #about-btn, #new-btn { color: var(--text); }
+/* Edit: filled while the editor is closed, so it's the button people notice; outlined while editing (the toolbar
+   and the editor pane show that state anyway) */
+#edit-btn { font-weight: 600; }
+#edit-btn[aria-pressed="false"] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+#edit-btn[aria-pressed="false"]:hover { filter: brightness(1.1); }
 #edit-btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 #edit-btn[hidden] { display: none; }
 #wide-btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
