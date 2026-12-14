@@ -5,9 +5,9 @@
 <h1 align="center">Markdown Editor</h1>
 
 <p align="center">
-  <em>Work in progress: a fork of <a href="https://github.com/bakatamas/md-viewer">Markdown Viewer</a> that is getting an editor panel. Until then it works as the viewer.</em><br><br>
-  A quiet, read-only Markdown viewer that runs in your browser and installs as an app.<br>
-  Open your <code>.md</code> files, read them comfortably, and see changes the moment you save.
+  A Markdown editor and viewer that runs in your browser and installs as an app.<br>
+  Write in the left panel and see the result next to it, or just read your <code>.md</code> files comfortably.<br>
+  <em>A fork of <a href="https://github.com/bakatamas/md-viewer">Markdown Viewer</a>.</em>
 </p>
 
 <p align="center">
@@ -21,12 +21,12 @@
 
 ## Why
 
-Most Markdown tools are editors. This one only shows the document, so it stays out of the way while you write
-in the editor you already use. Keep it open next to your editor: every time you save, it updates in place and keeps
-your scroll position.
+Markdown Editor starts as a quiet viewer: files open in a clean preview, and it updates in place when another
+program saves them. When you want to change something, open the editor next to the preview, with a formatting
+toolbar, list-aware keys and scroll sync, and save straight back to the file.
 
-Your files never leave your computer. The viewer reads them directly in the browser; there's no server, no upload
-and no account.
+Your files never leave your computer. The app reads and writes them directly in the browser; there's no server,
+no upload and no account.
 
 ## Features
 
@@ -37,9 +37,18 @@ and no account.
 - Each file opens in its own tab; drag tabs to reorder them
 - Your tabs come back next time, and recently opened files are listed on the start screen
 
+**Editing**
+
+- An editor panel on the left of the preview, opened per tab with the Edit button or <kbd>Ctrl</kbd> <kbd>E</kbd>; on a phone the two take turns
+- Toolbar for headings, emphasis, lists and task lists, code, quotes, callouts, links, tables, Mermaid diagrams and math; everything can be undone with <kbd>Ctrl</kbd> <kbd>Z</kbd>
+- <kbd>Enter</kbd> continues lists and quotes, <kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd> indent, <kbd>Ctrl</kbd> <kbd>B</kbd> / <kbd>I</kbd> for bold and italic
+- <kbd>Ctrl</kbd> <kbd>S</kbd> saves back to the file (Chrome/Edge), only when you ask; unsaved tabs are marked, and if the file changes on disk meanwhile you choose which version to keep
+- New documents live in the app, kept automatically, until you save them as a file
+- Scroll sync, proportional or by headings; word and character count; spellcheck in Hungarian or English per document
+
 **Reading**
 
-- Auto-refresh: saved changes appear within a second, without losing your place
+- Auto-refresh: changes saved by another program appear within a second, without losing your place
 - Contents sidebar that highlights the section you're reading, with smooth scrolling
 - Reading progress bar and percentage, also where the browser hides the scrollbar (touch screens, e-ink)
 - 10 color themes (5 dark, 5 light), full-width mode, and a size panel that scales the whole interface (for high-resolution screens) or just the document's text, also by pinching
@@ -64,6 +73,9 @@ example of every kind of formatting. You can reopen it any time with the ⓘ but
 | Shortcut | Action |
 |:--|:--|
 | <kbd>Ctrl</kbd> <kbd>O</kbd> | Open files |
+| <kbd>Ctrl</kbd> <kbd>E</kbd> | Show or hide the editor |
+| <kbd>Ctrl</kbd> <kbd>S</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Save / Save as |
+| <kbd>Ctrl</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>I</kbd> | Bold / italic (in the editor) |
 | <kbd>Ctrl</kbd> <kbd>W</kbd> \* | Close the current document |
 | <kbd>Ctrl</kbd> <kbd>Tab</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Tab</kbd> \* | Next / previous tab |
 | <kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>8</kbd>, <kbd>Ctrl</kbd> <kbd>9</kbd> \* | Go to a tab, or to the last tab |
@@ -78,12 +90,13 @@ Markdown Editor works in any modern browser. Chrome and Edge get the most out of
 keep access to a file you opened. That's what makes these work:
 
 - auto-refresh when a file is saved
+- saving your edits back to the file (elsewhere, saving downloads a copy)
 - reopening recent files and restoring tabs with their current contents
 - opening files from the file manager after installing the app
 
 In other browsers each file is shown as it was when you opened it.
 
-Relative links and images (like `img/photo.png`) don't load, because the browser only gives the viewer the file's
+Relative links and images (like `img/photo.png`) don't load, because the browser only gives the app the file's
 contents, not its folder. Images from the web work.
 
 ## Install as an app

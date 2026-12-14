@@ -16,11 +16,21 @@ const toc = $('toc');
 const scroller = $('scroller');
 const tabsEl = $('tabs');
 const noticeEl = $('notice');
+const conflictEl = $('conflict');
+const layoutEl = $('layout');
+const editorPane = $('editor-pane');
+const editor = $('editor');
 const emptyHtml = content.innerHTML;
 
-// Open files. Each tab: { id, name, text, handle, lastModified, size, scrollTop, unavailable, needsPermission }.
+// Open documents. Each tab: { id, name, text, handle, lastModified, size, scrollTop, unavailable, needsPermission,
+// plus the editor's: editing, untitled, dirty, baseText, conflict, diskModified, crlf, spellcheck, lang, editorScroll,
+// selStart, selEnd }.
 // `handle` is a FileSystemFileHandle, only where supported (Chrome/Edge); without it a tab can't auto-refresh.
 // `needsPermission`: restored after a reload, the browser wants a click before reading the file again.
+// `text` always has \n line ends (a textarea can't hold \r\n); `crlf` puts them back when saving.
+// `untitled`: a new document that lives only in the app (autosaved with the session) until it's saved as a file.
+// `dirty`: edited since it was read from or written to its file; `baseText` is that file version, kept so undoing
+// back to it clears `dirty`. `conflict`: the file changed on disk while dirty (see checkForChanges).
 const tabs = [];
 let active = null;
 let tabCounter = 0;
@@ -129,7 +139,7 @@ function storedStep(key, steps) {
 let uiScale = storedStep('mde-scale', SCALE_STEPS);
 let zoom = storedStep('mde-zoom', ZOOM_STEPS);
 document.documentElement.style.setProperty('--ui-scale', uiScale);
-content.style.setProperty('--zoom', zoom);
+layoutEl.style.setProperty('--zoom', zoom); // inherited by the document and the editor
 
 const nextStep = (steps, v, dir) => steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(v) + dir))];
 const percent = (v) => Math.round(v * 100) + '%';
@@ -156,7 +166,7 @@ function setZoom(z) {
   if (z === zoom) return;
   keepPosition(() => {
     zoom = z;
-    content.style.setProperty('--zoom', zoom);
+    layoutEl.style.setProperty('--zoom', zoom);
   });
   try { localStorage.setItem('mde-zoom', String(zoom)); } catch (e) { /* ignore */ }
   sizeChanged('Text ' + percent(zoom));
@@ -577,6 +587,21 @@ function addCopyButton(pre) {
   wrap.append(pre, btn);
 }
 
+// Rendered diagrams by theme and source. Re-rendering while typing reuses them, so unchanged diagrams
+// don't flicker through their source text on every keystroke.
+const mermaidCache = new Map();
+const MERMAID_CACHE_MAX = 50;
+const mermaidKey = (src) => (isDark() ? 'd' : 'l') + '\n' + src;
+
+function placeDiagram(el, svg) {
+  el.innerHTML = svg;
+  // Mermaid caps the SVG's width at its natural size in px. Rescale that with the interface scale
+  // (rem) and text zoom. Not em: the SVG's own stylesheet sets its font-size to 16px.
+  const diagram = el.querySelector('svg');
+  const w = diagram && diagram.viewBox.baseVal && diagram.viewBox.baseVal.width;
+  if (w) diagram.style.maxWidth = `calc(${w / 16}rem * var(--zoom, 1))`;
+}
+
 async function renderMermaid(blocks, scrollTop, gen) {
   let mermaid;
   try {
@@ -591,12 +616,10 @@ async function renderMermaid(blocks, scrollTop, gen) {
     const src = el.dataset.source;
     try {
       const { svg } = await mermaid.render('mmd-' + (++mermaidCounter), src);
-      el.innerHTML = svg;
-      // Mermaid caps the SVG's width at its natural size in px. Rescale that with the interface scale
-      // (rem) and text zoom. Not em: the SVG's own stylesheet sets its font-size to 16px.
-      const diagram = el.querySelector('svg');
-      const w = diagram && diagram.viewBox.baseVal && diagram.viewBox.baseVal.width;
-      if (w) diagram.style.maxWidth = `calc(${w / 16}rem * var(--zoom, 1))`;
+      mermaidCache.delete(mermaidKey(src));
+      mermaidCache.set(mermaidKey(src), svg);
+      if (mermaidCache.size > MERMAID_CACHE_MAX) mermaidCache.delete(mermaidCache.keys().next().value);
+      placeDiagram(el, svg);
     } catch (e) {
       el.classList.add('mermaid-error');
       el.textContent = 'Mermaid error: ' + (e && e.message ? e.message : e) + '\n\n' + src;
@@ -606,6 +629,7 @@ async function renderMermaid(blocks, scrollTop, gen) {
   if (gen === renderGen) {
     scroller.scrollTop = scrollTop;
     updateCurrentSection();
+    previewChanged();
   }
 }
 
@@ -629,9 +653,13 @@ function render(text, scrollTop) {
       const div = document.createElement('div');
       div.className = 'mermaid';
       div.dataset.source = code.textContent;
-      div.textContent = code.textContent;
       code.parentElement.replaceWith(div);
-      mermaidBlocks.push(div);
+      const cached = mermaidCache.get(mermaidKey(code.textContent));
+      if (cached) placeDiagram(div, cached);
+      else {
+        div.textContent = code.textContent;
+        mermaidBlocks.push(div);
+      }
     } else {
       // Only highlight a known, named language: without one hljs guesses, and colours plain text randomly
       const lang = (/\blanguage-(\S+)/.exec(code.className) || [])[1];
@@ -650,14 +678,18 @@ function render(text, scrollTop) {
   scroller.scrollTop = scrollTop;
   updateCurrentSection();
   updateProgress();
+  previewChanged();
   if (mermaidBlocks.length) renderMermaid(mermaidBlocks, scrollTop, gen);
 }
 
 // After a mouse action in the header, hand keyboard focus to the document so PageDown, Space and
 // the arrow keys scroll it (a focused tab or button would swallow them). Keyboard use of the tabs
 // keeps focus in the strip instead.
+// While the editor is open, focus goes back to it instead, so the cursor isn't pulled out of the text.
 function focusDocument() {
-  if (active) scroller.focus({ preventScroll: true });
+  if (!active) return;
+  if (editorShown()) editor.focus({ preventScroll: true });
+  else scroller.focus({ preventScroll: true });
 }
 
 function showEmpty() {
@@ -669,6 +701,7 @@ function showEmpty() {
   scroller.scrollTop = 0;
   updateProgress();
   renderRecent();
+  applyEditor();
 }
 
 /* ---------- Tabs ---------- */
@@ -686,10 +719,11 @@ function renderTabs() {
   }
   for (const t of tabs) {
     const tab = document.createElement('div');
-    tab.className = 'tab' + (t === active ? ' active' : '') + (t.unavailable ? ' unavailable' : '');
+    tab.className = 'tab' + (t === active ? ' active' : '') + (t.unavailable ? ' unavailable' : '') + (t.dirty ? ' dirty' : '');
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', String(t === active));
-    tab.title = t.unavailable ? t.name + ' (file unavailable, showing the last version)' : t.name;
+    tab.title = t.name + (t.unavailable ? ' (file unavailable, showing the last version)' : '')
+      + (t.dirty ? ' (unsaved changes)' : '') + (t.untitled ? ' (new document, kept in the app until saved as a file)' : '');
     tab.tabIndex = 0;
     tab.dataset.id = t.id;
     tab.addEventListener('click', (e) => {
@@ -803,14 +837,22 @@ tabsEl.addEventListener('wheel', (e) => {
 
 function updateNotice() {
   noticeEl.hidden = !(active && active.needsPermission);
+  conflictEl.hidden = !(active && active.conflict);
+}
+
+function updateTitle() {
+  document.title = active ? active.name + ' – Markdown Editor' : 'Markdown Editor';
 }
 
 function activate(tab) {
   if (active === tab) return;
   if (active) active.scrollTop = scroller.scrollTop;
+  saveEditorState();
   active = tab;
+  clearTimeout(renderTimer);
+  applyEditor(); // before rendering: in the narrow layout it decides whether the preview is shown
   render(tab.text, tab.scrollTop);
-  document.title = tab.name + ' – Markdown Editor';
+  updateTitle();
   renderTabs();
   updateNotice();
   saveSession();
@@ -823,7 +865,10 @@ function activate(tab) {
 function closeTab(tab) {
   const i = tabs.indexOf(tab);
   if (i < 0) return;
+  if (tab.dirty && !confirm(`${tab.name} has unsaved changes. Close it anyway and lose them?`)) return;
+  if (tab.untitled && tab.text.trim() && !confirm(`${tab.name} was never saved as a file. Close it and delete it?`)) return;
   tabs.splice(i, 1);
+  if (tab === editorTab) editorTab = null;
   if (tab === active) {
     active = null;
     if (tabs.length) {
@@ -831,7 +876,7 @@ function closeTab(tab) {
       return;
     }
     showEmpty();
-    document.title = 'Markdown Editor';
+    updateTitle();
   }
   renderTabs();
   updateNotice();
@@ -855,15 +900,19 @@ async function openFile(file, handle) {
   const text = await file.text();
   let tab = await findTab(file, handle);
   if (tab) {
-    tab.text = text;
-    tab.lastModified = file.lastModified;
-    tab.size = file.size;
+    // Reopening a file with unsaved edits keeps the edits; auto-refresh reports the disk version as a conflict
+    if (!tab.dirty) {
+      setTabText(tab, text);
+      tab.lastModified = file.lastModified;
+      tab.size = file.size;
+      if (tab === active) render(tab.text, scroller.scrollTop);
+    }
     tab.unavailable = false;
     if (handle) { tab.handle = handle; tab.needsPermission = false; }
-    if (tab === active) render(text, scroller.scrollTop);
   } else {
-    tab = { id: ++tabCounter, name: file.name, text, handle: handle || null,
+    tab = { id: ++tabCounter, name: file.name, text: '', handle: handle || null,
       lastModified: file.lastModified, size: file.size, scrollTop: 0, unavailable: false, needsPermission: false };
+    setTabText(tab, text);
     tabs.push(tab);
   }
   if (handle) addRecent(handle);
@@ -923,7 +972,17 @@ window.addEventListener('keydown', (e) => {
     switchTab(key === 'pageup' || (key === 'tab' && e.shiftKey) ? -1 : 1);
     return;
   }
+  if (key === 's') {
+    e.preventDefault();
+    if (!e.repeat && active) saveTab(active, e.shiftKey);
+    return;
+  }
   if (e.shiftKey) return;
+  if (key === 'e') {
+    e.preventDefault();
+    if (!e.repeat) toggleEditing(true);
+    return;
+  }
   if (/^[1-9]$/.test(key)) {
     // Ctrl+9 is always the last tab; Ctrl+N past the last tab does nothing, as in Chrome
     const target = key === '9' ? tabs[tabs.length - 1] : tabs[+key - 1];
@@ -964,8 +1023,12 @@ window.addEventListener('dragleave', () => {
   dragDepth = Math.max(0, dragDepth - 1);
   if (!dragDepth) dropEl.hidden = true;
 });
-window.addEventListener('dragover', (e) => e.preventDefault());
+// Only file drags are taken over: text dragged within or into the editor keeps the browser's default.
+// Files dropped on the editor open as tabs, like anywhere else.
+const isFileDrag = (e) => e.dataTransfer && e.dataTransfer.types.includes('Files');
+window.addEventListener('dragover', (e) => { if (isFileDrag(e)) e.preventDefault(); });
 window.addEventListener('drop', async (e) => {
+  if (!isFileDrag(e)) return;
   e.preventDefault();
   dragDepth = 0;
   dropEl.hidden = true;
@@ -1001,7 +1064,7 @@ async function hasPermission(handle, request) {
 let checking = false;
 async function checkForChanges() {
   const tab = active;
-  if (!tab || !tab.handle || tab.needsPermission || checking || document.hidden) return;
+  if (!tab || !tab.handle || tab.needsPermission || tab.saving || checking || document.hidden) return;
   checking = true;
   try {
     if (!(await hasPermission(tab.handle))) {
@@ -1009,12 +1072,20 @@ async function checkForChanges() {
       return;
     }
     const file = await tab.handle.getFile();
-    if (file.lastModified !== tab.lastModified) {
-      tab.lastModified = file.lastModified;
-      tab.size = file.size;
-      tab.text = await file.text();
-      if (tab === active) render(tab.text, scroller.scrollTop);
-      saveSession();
+    if (file.lastModified !== tab.lastModified && !tab.saving) {
+      if (tab.dirty) {
+        // Never replace unsaved edits: ask once per disk version, with the conflict bar
+        if (!tab.conflict || tab.diskModified !== file.lastModified) {
+          tab.conflict = true;
+          tab.diskModified = file.lastModified;
+        }
+      } else {
+        tab.lastModified = file.lastModified;
+        tab.size = file.size;
+        setTabText(tab, await file.text());
+        if (tab === active) render(tab.text, scroller.scrollTop);
+        saveSession();
+      }
     }
     if (tab.unavailable) { tab.unavailable = false; renderTabs(); }
   } catch (e) {
@@ -1082,9 +1153,13 @@ function saveNow() {
   clearTimeout(saveTimer);
   if (restoring) return;
   if (active) active.scrollTop = scroller.scrollTop;
+  saveEditorState();
   const data = {
     active: tabs.indexOf(active),
-    tabs: tabs.map((t) => ({ name: t.name, text: t.text, handle: t.handle, lastModified: t.lastModified, size: t.size, scrollTop: t.scrollTop, builtin: t.builtin })),
+    tabs: tabs.map((t) => ({ name: t.name, text: t.text, handle: t.handle, lastModified: t.lastModified, size: t.size,
+      scrollTop: t.scrollTop, builtin: t.builtin, editing: t.editing, untitled: t.untitled, dirty: t.dirty,
+      baseText: t.dirty ? t.baseText : null, crlf: t.crlf, spellcheck: t.spellcheck, lang: t.lang,
+      editorScroll: t.editorScroll, selStart: t.selStart, selEnd: t.selEnd })),
   };
   idb('readwrite', (s) => s.put(data, 'tabs')).catch((e) => console.warn('Could not save open tabs:', e));
 }
@@ -1099,7 +1174,8 @@ async function restoreSession() {
     if (!active) renderRecent();
     return;
   }
-  const restored = data.tabs.map((t) => ({ ...t, id: ++tabCounter, handle: t.handle || null, unavailable: false, needsPermission: false }));
+  const restored = data.tabs.map((t) => ({ ...t, id: ++tabCounter, handle: t.handle || null, unavailable: false,
+    needsPermission: false, conflict: false, saving: false }));
   tabs.unshift(...restored); // in case files were opened while this was loading
   if (!active) activate(restored[data.active] || restored[0]);
   else { renderTabs(); saveSession(); }
@@ -1261,6 +1337,707 @@ function renderRecent() {
   }
   box.append(title, list);
   empty.appendChild(box);
+}
+
+/* ---------- Editor panel ---------- */
+
+// One textarea serves every tab: `editorTab` is the tab whose text it holds. Switching tabs swaps the text in,
+// which also resets the browser's undo history (it belongs to the textarea, not to the tab).
+let editorTab = null;
+let renderTimer = 0;
+const RENDER_DELAY = 200;   // ms after the last keystroke before the preview is re-rendered
+const defaultLang = /^hu\b/i.test(navigator.language || '') ? 'hu' : 'en';
+
+const isEditable = (tab) => !!tab && !isAboutTab(tab);
+const editorShown = () => !!(active && active.editing && editorTab === active && !editorPane.hidden);
+
+// Read from disk: line ends are normalized to \n (as a textarea would), and remembered for saving
+function setTabText(tab, raw) {
+  tab.crlf = raw.includes('\r\n');
+  tab.text = raw.replace(/\r\n?/g, '\n');
+  tab.dirty = false;
+  tab.baseText = null;
+  tab.conflict = false;
+  if (tab === editorTab) setEditorValue(tab.text);
+}
+
+function setEditorValue(text) {
+  if (editor.value === text) return;
+  const { selectionStart: s, selectionEnd: e, scrollTop } = editor;
+  editor.value = text;
+  editor.setSelectionRange(Math.min(s, text.length), Math.min(e, text.length));
+  editor.scrollTop = scrollTop;
+  editorTextChanged();
+}
+
+function saveEditorState() {
+  if (!editorTab) return;
+  editorTab.editorScroll = editor.scrollTop;
+  editorTab.selStart = editor.selectionStart;
+  editorTab.selEnd = editor.selectionEnd;
+}
+
+function loadEditor(tab) {
+  saveEditorState();
+  editorTab = tab;
+  editor.value = tab.text;
+  const len = editor.value.length;
+  editor.setSelectionRange(Math.min(tab.selStart || 0, len), Math.min(tab.selEnd || 0, len));
+  applySpell();
+  editorTextChanged();
+  // The textarea has to be laid out before its scroll position can be set
+  requestAnimationFrame(() => { if (editorTab === tab) editor.scrollTop = tab.editorScroll || 0; });
+}
+
+// Shows or hides the pane for the active tab, and keeps the Edit button in step
+function applyEditor() {
+  const tab = active;
+  const on = !!(tab && tab.editing && isEditable(tab));
+  editBtn.hidden = !tab;
+  editBtn.disabled = !isEditable(tab);
+  editBtn.title = isEditable(tab) ? 'Show or hide the editor (Ctrl+E)' : 'The about page can’t be edited';
+  editBtn.setAttribute('aria-pressed', String(on));
+  if (on && editorTab !== tab) loadEditor(tab);
+  editorPane.hidden = !on;
+  layoutEl.classList.toggle('editing', on);
+  if (on) { updateCounts(); markAnchorsStale(); }
+}
+
+function toggleEditing(fromKeyboard) {
+  if (!isEditable(active)) return;
+  active.editing = !active.editing;
+  applyEditor();
+  saveSession();
+  if (active.editing) editor.focus({ preventScroll: true });
+  else if (fromKeyboard || document.activeElement === document.body || editorPane.contains(document.activeElement)) {
+    scroller.focus({ preventScroll: true });
+  }
+  scheduleSync();
+}
+
+const editBtn = $('edit-btn');
+editBtn.addEventListener('click', (e) => {
+  toggleEditing(false);
+  if (e.detail && !active?.editing) focusDocument();
+});
+
+/* New documents: kept in the app (saved with the session) until "Save as" turns them into a file */
+
+function newDocument() {
+  const used = new Set(tabs.filter((t) => t.untitled).map((t) => t.name));
+  let n = 1;
+  while (used.has('Untitled ' + n)) n++;
+  const tab = { id: ++tabCounter, name: 'Untitled ' + n, text: '', handle: null, untitled: true, editing: true,
+    lastModified: 0, size: 0, scrollTop: 0, unavailable: false, needsPermission: false };
+  tabs.push(tab);
+  activate(tab);
+  editor.focus();
+}
+$('new-btn').addEventListener('click', newDocument);
+
+/* Typing: the tab's text, its unsaved state, and a delayed re-render of the preview */
+
+editor.addEventListener('input', () => {
+  const tab = editorTab;
+  if (!tab) return;
+  if (!tab.untitled && !tab.dirty) tab.baseText = tab.text;
+  tab.text = editor.value;
+  updateDirty(tab);
+  editorTextChanged();
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => { if (active === tab) render(tab.text, scroller.scrollTop); }, RENDER_DELAY);
+  saveSession();
+});
+
+function updateDirty(tab) {
+  const was = !!tab.dirty;
+  tab.dirty = !tab.untitled && tab.baseText != null && tab.text !== tab.baseText;
+  if (!tab.dirty) tab.baseText = null;
+  if (was !== tab.dirty) renderTabs();
+}
+
+function editorTextChanged() {
+  updateCounts();
+  markAnchorsStale();
+}
+
+/* Word and character count, plus the selection's */
+
+const countsEl = $('editor-counts');
+const countWords = (t) => (t.match(/\S+/g) || []).length;
+const plural = (n, word) => n.toLocaleString() + ' ' + word + (n === 1 ? '' : 's');
+let countsFrame = 0;
+
+function updateCounts() {
+  if (countsFrame) return;
+  countsFrame = requestAnimationFrame(() => {
+    countsFrame = 0;
+    if (editorPane.hidden) return;
+    const v = editor.value;
+    let text = plural(countWords(v), 'word') + ' · ' + plural(v.length, 'character');
+    const { selectionStart: s, selectionEnd: e } = editor;
+    if (e > s) {
+      const sel = v.slice(s, e);
+      text += ' — selected: ' + plural(countWords(sel), 'word') + ' · ' + plural(sel.length, 'character');
+    }
+    countsEl.textContent = text;
+  });
+}
+document.addEventListener('selectionchange', () => { if (document.activeElement === editor) updateCounts(); });
+editor.addEventListener('select', updateCounts);
+
+/* Spellcheck: on/off and language, saved per document */
+
+const spellBtn = $('spell-btn');
+const spellLang = $('spell-lang');
+
+function applySpell() {
+  const tab = editorTab;
+  const on = !tab || tab.spellcheck !== false;
+  const lang = (tab && tab.lang) || defaultLang;
+  editor.spellcheck = on;
+  editor.lang = lang;
+  spellBtn.setAttribute('aria-pressed', String(on));
+  spellLang.value = lang;
+  spellLang.disabled = !on;
+}
+spellBtn.addEventListener('click', () => {
+  if (!editorTab) return;
+  editorTab.spellcheck = editorTab.spellcheck === false;
+  applySpell();
+  saveSession();
+  editor.focus({ preventScroll: true });
+});
+spellLang.addEventListener('change', () => {
+  if (!editorTab) return;
+  editorTab.lang = spellLang.value;
+  applySpell();
+  saveSession();
+  editor.focus({ preventScroll: true });
+});
+
+/* Changing the text. Everything goes through execCommand('insertText'), so Ctrl+Z undoes it like typing;
+   setRangeText is only a fallback where execCommand doesn't work on a textarea. */
+
+function replaceRange(start, end, text, selStart = text.length, selEnd = selStart) {
+  editor.focus({ preventScroll: true });
+  editor.setSelectionRange(start, end);
+  const done = text ? document.execCommand('insertText', false, text)
+    : (start === end || document.execCommand('delete'));
+  if (!done) {
+    editor.setRangeText(text, start, end, 'end');
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  editor.setSelectionRange(start + selStart, start + selEnd);
+}
+
+// The whole lines the selection touches. A selection ending right at the start of a line leaves that line out.
+function selectedLines() {
+  const v = editor.value;
+  const s = editor.selectionStart;
+  let e = editor.selectionEnd;
+  if (e > s && v[e - 1] === '\n') e--;
+  const start = v.lastIndexOf('\n', s - 1) + 1;
+  let end = v.indexOf('\n', e);
+  if (end < 0) end = v.length;
+  return { start, end, lines: v.slice(start, end).split('\n') };
+}
+
+// Rewrites the selected lines. A bare cursor keeps its place in the line; a selection covers the result.
+function editLines(fn) {
+  const { start, end, lines } = selectedLines();
+  const old = editor.value.slice(start, end);
+  const caret = editor.selectionStart === editor.selectionEnd ? editor.selectionStart : -1;
+  const text = fn(lines).join('\n');
+  if (text === old) return;
+  if (caret >= 0 && lines.length === 1) {
+    const pos = Math.max(0, caret - start + text.length - old.length);
+    replaceRange(start, end, text, pos, pos);
+  } else {
+    replaceRange(start, end, text, 0, text.length);
+  }
+}
+
+// Wraps the selection in markers, or unwraps it when it's already wrapped
+function wrap(before, after = before, placeholder = 'text') {
+  const v = editor.value;
+  const s = editor.selectionStart;
+  const e = editor.selectionEnd;
+  const sel = v.slice(s, e);
+  if (sel.length >= before.length + after.length && sel.startsWith(before) && sel.endsWith(after)) {
+    const inner = sel.slice(before.length, sel.length - after.length);
+    replaceRange(s, e, inner, 0, inner.length);
+    return;
+  }
+  if (sel && v.slice(s - before.length, s) === before && v.slice(e, e + after.length) === after) {
+    replaceRange(s - before.length, e + after.length, sel, 0, sel.length);
+    return;
+  }
+  const inner = sel || placeholder;
+  replaceRange(s, e, before + inner + after, before.length, before.length + inner.length);
+}
+
+// Inserts a block on lines of its own, with a blank line around it. sel: the part of `text` to select.
+function insertBlock(text, sel = [text.length, text.length]) {
+  const v = editor.value;
+  const s = editor.selectionStart;
+  const e = editor.selectionEnd;
+  const before = v.slice(0, s);
+  const after = v.slice(e);
+  const pre = s === 0 ? '' : '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)[0].length));
+  const post = after ? '\n'.repeat(Math.max(0, 2 - /^\n*/.exec(after)[0].length)) : '\n';
+  replaceRange(s, e, pre + text + post, pre.length + sel[0], pre.length + sel[1]);
+}
+
+const LIST_MARKER = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/;
+
+// Puts a line prefix on every selected line, or takes it off when all of them already have it.
+// `has`: the line already has this prefix; `strip`: removes any competing prefix first.
+function toggleLinePrefix(has, make, strip) {
+  editLines((lines) => {
+    const nonBlank = lines.filter((l) => l.trim());
+    if (nonBlank.length && nonBlank.every(has)) {
+      return lines.map((l) => (has(l) ? strip(l) : l));
+    }
+    let n = 0;
+    return lines.map((l) => {
+      if (!l.trim() && lines.length > 1) return l;
+      const indent = /^\s*/.exec(l)[0];
+      return indent + make(++n) + strip(l).slice(indent.length);
+    });
+  });
+}
+
+const stripList = (l) => l.replace(LIST_MARKER, '$1');
+const COMMANDS = {
+  h1: () => heading(1),
+  h2: () => heading(2),
+  h3: () => heading(3),
+  bold: () => wrap('**'),
+  italic: () => wrap('*'),
+  strike: () => wrap('~~'),
+  code: () => wrap('`', '`', 'code'),
+  ul: () => toggleLinePrefix((l) => /^\s*[-*+]\s+(?!\[[ xX]\])/.test(l), () => '- ', stripList),
+  ol: () => toggleLinePrefix((l) => /^\s*\d+[.)]\s+/.test(l), (n) => n + '. ', stripList),
+  task: () => toggleLinePrefix((l) => /^\s*[-*+]\s+\[[ xX]\]\s+/.test(l), () => '- [ ] ', stripList),
+  quote: () => toggleLinePrefix((l) => /^\s*>/.test(l), () => '> ', (l) => l.replace(/^(\s*)>\s?/, '$1')),
+  codeblock: () => {
+    const sel = selectionText();
+    const body = sel || 'code';
+    insertBlock('```\n' + body + '\n```', sel ? [4 + body.length + 4, 4 + body.length + 4] : [4, 4 + body.length]);
+  },
+  callout: () => {
+    const sel = selectionText();
+    const lines = (sel || 'Text').split('\n').map((l) => '> ' + l).join('\n');
+    const text = '> [!NOTE]\n' + lines;
+    insertBlock(text, sel ? [text.length, text.length] : [12, 16]);
+  },
+  link: () => {
+    const s = editor.selectionStart;
+    const sel = selectionText();
+    if (/^(https?:\/\/|mailto:|www\.)\S*$/i.test(sel)) {
+      replaceRange(s, editor.selectionEnd, '[text](' + sel + ')', 1, 5);
+    } else {
+      const label = sel || 'text';
+      const text = '[' + label + '](https://)';
+      // With a label, select the URL to type over; without one, the label
+      replaceRange(s, editor.selectionEnd, text, sel ? label.length + 3 : 1, sel ? text.length - 1 : 1 + label.length);
+    }
+  },
+  table: () => insertBlock('| Column 1 | Column 2 |\n| --- | --- |\n| Cell | Cell |', [2, 10]),
+  hr: () => insertBlock('---'),
+  mermaid: () => {
+    const body = 'flowchart LR\n  A[Start] --> B[End]';
+    insertBlock('```mermaid\n' + body + '\n```', [11, 11 + body.length]);
+  },
+  math: () => {
+    const sel = selectionText();
+    if (sel && !sel.includes('\n')) { wrap('$', '$'); return; }
+    const body = sel || 'E = mc^2';
+    insertBlock('$$\n' + body + '\n$$', [3, 3 + body.length]);
+  },
+};
+
+function selectionText() {
+  return editor.value.slice(editor.selectionStart, editor.selectionEnd);
+}
+
+function heading(level) {
+  const mark = '#'.repeat(level) + ' ';
+  toggleLinePrefix(
+    (l) => new RegExp('^\\s{0,3}#{' + level + '}\\s').test(l),
+    () => mark,
+    (l) => l.replace(/^(\s{0,3})#{1,6}\s+/, '$1'),
+  );
+}
+
+const toolbar = $('editor-toolbar');
+// Keep the focus (and the selection) in the textarea when a toolbar button is clicked
+toolbar.addEventListener('mousedown', (e) => { if (e.target.closest('.tb')) e.preventDefault(); });
+toolbar.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-cmd]');
+  if (!b || !editorTab) return;
+  COMMANDS[b.dataset.cmd]();
+});
+$('save-btn').addEventListener('click', () => { if (active) saveTab(active, false); });
+
+/* Editing keys: Enter continues lists and quotes, Tab / Shift+Tab indent, Ctrl+B / Ctrl+I.
+   Tab normally stays in the editor; Esc then Tab moves focus on, for keyboard users. */
+
+let tabLeaves = false;
+editor.addEventListener('focus', () => { tabLeaves = false; });
+editor.addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (e.key === 'Escape') { tabLeaves = true; return; }
+  if (e.key === 'Tab' && !mod && !e.altKey) {
+    if (tabLeaves) return;
+    e.preventDefault();
+    indent(e.shiftKey);
+    return;
+  }
+  tabLeaves = false;
+  if (mod && !e.altKey && !e.shiftKey && (e.key === 'b' || e.key === 'i' || e.key === 'B' || e.key === 'I')) {
+    e.preventDefault();
+    wrap(e.key.toLowerCase() === 'b' ? '**' : '*');
+    return;
+  }
+  if (e.key === 'Enter' && !mod && !e.altKey && !e.shiftKey && continueList()) e.preventDefault();
+});
+
+function indent(out) {
+  const s = editor.selectionStart;
+  const e = editor.selectionEnd;
+  const v = editor.value;
+  const line = v.slice(v.lastIndexOf('\n', s - 1) + 1, s);
+  if (out) {
+    editLines((lines) => lines.map((l) => l.replace(/^( {1,2}|\t)/, '')));
+  } else if (v.slice(s, e).includes('\n') || (s === e && LIST_MARKER.test(line + v.slice(s, s + 2)) && !/\S/.test(line.replace(LIST_MARKER, '')))) {
+    // Several lines, or the cursor just after a list item's marker: indent the whole lines
+    editLines((lines) => lines.map((l) => (l ? '  ' + l : l)));
+  } else {
+    replaceRange(s, e, '  ');
+  }
+}
+
+// Enter in a list item starts the next item (numbered lists count on, checkboxes start empty), and in a
+// quote the next quoted line. On an empty item it ends the list: the marker goes, the line stays.
+function continueList() {
+  const v = editor.value;
+  const s = editor.selectionStart;
+  if (s !== editor.selectionEnd) return false;
+  const lineStart = v.lastIndexOf('\n', s - 1) + 1;
+  const line = v.slice(lineStart, s);
+  const m = /^(\s*)((?:[-*+]|(\d+)([.)]))\s+(?:\[[ xX]\]\s+)?|>\s?)/.exec(line);
+  if (!m) return false;
+  let lineEnd = v.indexOf('\n', s);
+  if (lineEnd < 0) lineEnd = v.length;
+  if (line.length === m[0].length && !v.slice(s, lineEnd).trim()) {
+    replaceRange(lineStart, lineEnd, '');
+    return true;
+  }
+  let marker = m[2].replace(/\[[xX]\]/, '[ ]');
+  if (m[3]) marker = marker.replace(/^\d+/, String(+m[3] + 1));
+  if (marker.startsWith('>')) marker = '> ';
+  replaceRange(s, s, '\n' + m[1] + marker);
+  return true;
+}
+
+/* Saving. Files with a handle are written back (Chrome/Edge); everything else goes through "Save as":
+   the save picker where there is one, otherwise a download. */
+
+async function writePermission(handle) {
+  if (!handle.queryPermission) return true;
+  const opts = { mode: 'readwrite' };
+  if (await handle.queryPermission(opts) === 'granted') return true;
+  return await handle.requestPermission(opts) === 'granted';
+}
+
+async function writeTab(tab, handle) {
+  const written = tab.text;
+  const w = await handle.createWritable();
+  await w.write(tab.crlf ? written.replace(/\n/g, '\r\n') : written);
+  await w.close();
+  const file = await handle.getFile();
+  tab.lastModified = file.lastModified;
+  tab.size = file.size;
+  tab.conflict = false;
+  tab.unavailable = false;
+  tab.needsPermission = false;
+  // Typing may have gone on while the file was being written
+  tab.baseText = written;
+  updateDirty(tab);
+  renderTabs();
+  updateNotice();
+  saveSession();
+}
+
+async function saveTab(tab, as) {
+  if (!tab || tab.saving) return;
+  if (!isEditable(tab)) { toast('The about page can’t be saved'); return; }
+  if (as || !tab.handle) { await saveTabAs(tab); return; }
+  tab.saving = true;
+  try {
+    if (!(await writePermission(tab.handle))) { toast('No permission to save ' + tab.name); return; }
+    const onDisk = await tab.handle.getFile();
+    if (onDisk.lastModified !== tab.lastModified
+        && !confirm(`${tab.name} has changed on disk since it was loaded. Overwrite it with your version?`)) return;
+    await writeTab(tab, tab.handle);
+    toast('Saved');
+  } catch (e) {
+    console.warn(e);
+    toast(e.name === 'NotFoundError' ? tab.name + ' is gone from disk: use Save as (Ctrl+Shift+S)' : 'Could not save ' + tab.name);
+  } finally {
+    tab.saving = false;
+  }
+}
+
+const MD_TYPES = [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.mdown', '.mkd'], 'text/plain': ['.txt'] } }];
+const fileName = (tab) => (/\.[a-z0-9]{1,8}$/i.test(tab.name) ? tab.name : tab.name + '.md');
+
+async function saveTabAs(tab) {
+  if (!('showSaveFilePicker' in window)) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([tab.crlf ? tab.text.replace(/\n/g, '\r\n') : tab.text], { type: 'text/markdown' }));
+    a.download = fileName(tab);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    if (!tab.untitled) { tab.baseText = tab.text; updateDirty(tab); saveSession(); }
+    return;
+  }
+  let handle;
+  try {
+    handle = await window.showSaveFilePicker({ suggestedName: fileName(tab), types: MD_TYPES });
+  } catch (e) {
+    if (e.name !== 'AbortError') { console.warn(e); toast('Could not save ' + tab.name); }
+    return;
+  }
+  tab.saving = true;
+  try {
+    const wasUntitled = tab.untitled;
+    tab.untitled = false;
+    try {
+      await writeTab(tab, handle);
+    } catch (e) {
+      tab.untitled = wasUntitled;
+      throw e;
+    }
+    tab.handle = handle;
+    tab.name = handle.name;
+    addRecent(handle);
+    renderTabs();
+    updateTitle();
+    saveSession();
+    toast('Saved as ' + handle.name);
+  } catch (e) {
+    console.warn(e);
+    toast('Could not save ' + tab.name);
+  } finally {
+    tab.saving = false;
+  }
+}
+
+// The file changed on disk while there were unsaved edits
+$('conflict-reload').addEventListener('click', async () => {
+  const tab = active;
+  if (!tab || !tab.handle) return;
+  try {
+    const file = await tab.handle.getFile();
+    tab.lastModified = file.lastModified;
+    tab.size = file.size;
+    setTabText(tab, await file.text());
+    render(tab.text, scroller.scrollTop);
+  } catch (e) {
+    toast('Could not read ' + tab.name);
+  }
+  renderTabs();
+  updateNotice();
+  saveSession();
+  focusDocument();
+});
+$('conflict-keep').addEventListener('click', () => {
+  const tab = active;
+  if (!tab) return;
+  // From now on the disk version is the one the edits replace; saving won't ask about it again
+  tab.lastModified = tab.diskModified;
+  tab.conflict = false;
+  updateNotice();
+  saveSession();
+  focusDocument();
+});
+
+// Closing the window with unsaved edits. They'd survive in the session, but the file on disk is still the old one.
+window.addEventListener('beforeunload', (e) => {
+  if (tabs.some((t) => t.dirty)) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+/* Scroll sync. The pane the user is scrolling leads and the other one follows, so they never fight.
+   Proportional: the same fraction of each. By headings: each heading in the source lines up with the
+   rendered heading, interpolating in between (more accurate with diagrams and images). */
+
+const syncSelect = $('sync-mode');
+let syncMode = 'proportional';
+try { if (localStorage.getItem('mde-sync') === 'heading') syncMode = 'heading'; } catch (e) { /* ignore */ }
+syncSelect.value = syncMode;
+syncSelect.addEventListener('change', () => {
+  syncMode = syncSelect.value;
+  try { localStorage.setItem('mde-sync', syncMode); } catch (e) { /* ignore */ }
+  markAnchorsStale();
+  leader = editor;
+  scheduleSync();
+  editor.focus({ preventScroll: true });
+});
+
+let leader = editor;
+for (const pane of [editor, scroller]) {
+  for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+    pane.addEventListener(type, () => { leader = pane; }, { passive: true });
+  }
+  pane.addEventListener('scroll', () => { if (leader === pane) scheduleSync(); }, { passive: true });
+}
+
+let syncFrame = 0;
+function scheduleSync() {
+  if (!syncFrame) syncFrame = requestAnimationFrame(() => { syncFrame = 0; syncNow(); });
+}
+
+// Both panes on screen (not in the narrow layout, where only one of them is)
+const bothShown = () => editorShown() && scroller.offsetParent !== null;
+
+function syncNow() {
+  if (!bothShown()) return;
+  const from = leader;
+  const to = from === editor ? scroller : editor;
+  const y = syncMode === 'heading' ? mapByHeadings(from, from.scrollTop) : mapProportional(from, to);
+  if (Math.abs(to.scrollTop - y) >= 1) to.scrollTop = y;
+}
+
+function mapProportional(from, to) {
+  const range = from.scrollHeight - from.clientHeight;
+  return range > 0 ? (from.scrollTop / range) * (to.scrollHeight - to.clientHeight) : 0;
+}
+
+// Called after every preview render: the preview's layout changed, so the follower is placed again
+function previewChanged() {
+  markAnchorsStale();
+  if (active && active.editing) scheduleSync();
+}
+
+let anchors = null;   // { src: [editor scrollTop], dst: [preview scrollTop] }, both increasing
+function markAnchorsStale() { anchors = null; }
+new ResizeObserver(() => { markAnchorsStale(); scheduleSync(); }).observe(editor);
+new ResizeObserver(() => { if (editorShown()) { markAnchorsStale(); scheduleSync(); } }).observe(content);
+
+function mapByHeadings(from, y) {
+  if (!anchors) anchors = buildAnchors();
+  const [a, b] = from === editor ? [anchors.src, anchors.dst] : [anchors.dst, anchors.src];
+  let i = 1;
+  while (i < a.length - 1 && a[i] < y) i++;
+  const span = a[i] - a[i - 1];
+  const t = span > 0 ? Math.min(1, Math.max(0, (y - a[i - 1]) / span)) : 0;
+  return b[i - 1] + t * (b[i] - b[i - 1]);
+}
+
+// Headings in the source and in the preview are paired by their text (a few may be missing on either side:
+// a heading inside a code block, one made by an extension), then turned into scroll positions.
+const normHeading = (t) => t.toLowerCase().replace(/\]\([^)]*\)/g, ']').replace(/[^\p{L}\p{N}]+/gu, '');
+
+function buildAnchors() {
+  const srcMax = Math.max(0, editor.scrollHeight - editor.clientHeight);
+  const dstMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  const src = [0];
+  const dst = [0];
+  const fromSource = sourceHeadings(editor.value);
+  const rendered = docHeadings('h1, h2, h3, h4, h5, h6');
+  const pairs = [];
+  let j = 0;
+  for (const h of fromSource) {
+    const key = normHeading(h.text);
+    for (let k = j; k < Math.min(rendered.length, j + 4); k++) {
+      if (normHeading(headingText(rendered[k])) === key) {
+        pairs.push([h.line, rendered[k]]);
+        j = k + 1;
+        break;
+      }
+    }
+  }
+  const lineTops = editorLineTops(pairs.map((p) => p[0]));
+  const base = scroller.getBoundingClientRect().top - scroller.scrollTop;
+  pairs.forEach(([, h], i) => {
+    const sy = lineTops[i];
+    const dy = h.getBoundingClientRect().top - base - parseFloat(getComputedStyle(h).marginTop || 0) / 2;
+    // Keep both lists increasing and inside the scroll range, or the interpolation would go backwards
+    if (sy > src[src.length - 1] && dy > dst[dst.length - 1] && sy < srcMax && dy < dstMax) {
+      src.push(sy);
+      dst.push(dy);
+    }
+  });
+  src.push(Math.max(srcMax, src[src.length - 1] + 1));
+  dst.push(Math.max(dstMax, dst[dst.length - 1] + 1));
+  return { src, dst };
+}
+
+// ATX (# Title) and setext (Title / ===) headings, outside code fences and front matter
+function sourceHeadings(text) {
+  const lines = text.split('\n');
+  const out = [];
+  const { meta, body } = splitFrontMatter(text);
+  let i = meta ? text.slice(0, text.length - body.length).split('\n').length - 1 : 0;
+  let fence = null;
+  for (; i < lines.length; i++) {
+    const l = lines[i];
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !l.slice(f[0].length).trim()) fence = null;
+      continue;
+    }
+    if (f) { fence = f[1]; continue; }
+    const m = /^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l);
+    if (m) { out.push({ line: i, text: m[1] || '' }); continue; }
+    if (l.trim() && i + 1 < lines.length && /^ {0,3}(=+|-+)[ \t]*$/.test(lines[i + 1])
+        && !/^\s*([-*+]\s|\d+[.)]\s|>|\|)/.test(l) && !(i > 0 && lines[i - 1].trim())) {
+      out.push({ line: i, text: l.trim() });
+      i++;
+    }
+  }
+  return out;
+}
+
+// Where given source lines start inside the textarea (in its scroll coordinates). Wrapped lines make this
+// impossible to compute from line numbers, so an invisible copy of the text with the same width and font
+// is laid out and measured.
+let mirror = null;
+function editorLineTops(lineNumbers) {
+  if (!lineNumbers.length) return [];
+  if (!mirror) {
+    mirror = document.createElement('div');
+    mirror.className = 'editor-mirror';
+    mirror.setAttribute('aria-hidden', 'true');
+    editorPane.appendChild(mirror);
+  }
+  mirror.style.width = editor.clientWidth + 'px';
+  mirror.textContent = '';
+  const wanted = new Set(lineNumbers);
+  const lines = editor.value.split('\n');
+  const marks = new Map();
+  let buf = '';
+  lines.forEach((l, i) => {
+    if (wanted.has(i)) {
+      mirror.append(buf);
+      buf = '';
+      const span = document.createElement('span');
+      mirror.append(span);
+      marks.set(i, span);
+    }
+    buf += l + (i < lines.length - 1 ? '\n' : '');
+  });
+  mirror.append(buf);
+  const tops = lineNumbers.map((n) => marks.get(n).offsetTop - mirror.offsetTop);
+  mirror.textContent = '';
+  return tops;
 }
 
 renderTabs();

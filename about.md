@@ -8,25 +8,26 @@ keywords:
   - callouts
   - math
 summary: >
-  What the viewer can do, its keyboard shortcuts,
+  What the editor can do, its keyboard shortcuts,
   and every kind of formatting it can display.
 ---
 
 # Welcome to Markdown Editor
 
-A quiet, read-only viewer for Markdown files. This built-in about page opens on your first visit: it lists what the
-viewer can do and its keyboard shortcuts, followed by examples of every kind of formatting it can display. Jump
+A Markdown editor and viewer: write in the left panel and see the result next to it, or just read. This built-in
+about page opens on your first visit: it lists what the app can do and its keyboard shortcuts, followed by examples of every kind of formatting it can display. Jump
 between sections with the **Contents** sidebar[^contents], and close this tab with **×** when you're done. You can
 reopen it any time with the **ⓘ** button at the top right.
 
 ## Opening files
 
+- **New document** (the **+** button) starts an empty document with the editor open.
 - **Folder button** or <kbd>Ctrl</kbd> <kbd>O</kbd> opens the file picker. You can select several files at once.
 - **Drag and drop** one or more files anywhere on the window.
-- **From your file manager**: install the viewer as an app (Chrome's install button in the address bar), set it as
+- **From your file manager**: install it as an app (Chrome's install button in the address bar), set it as
   the default app for `.md` files, then double-click any Markdown file.
 - **Recent files** are listed when no document is open. Click one to reopen it, or **×** to remove it from the list.
-- **Your tabs come back** the next time you open the viewer. After a browser restart, a reopened file may first
+- **Your tabs come back** the next time you open the app, new documents and unsaved edits included. After a browser restart, a reopened file may first
   show the copy saved last time, with a **Reconnect to file** bar: click it to load the current version.
 
 ## Tabs
@@ -35,11 +36,37 @@ reopen it any time with the **ⓘ** button at the top right.
 - Close a tab with its **×**, a middle-click, or <kbd>Ctrl</kbd> <kbd>W</kbd>.
 - Drag tabs to change their order.
 - If a file is moved or deleted, its tab name is struck through and the last version stays on screen.
+- A **●** before a tab's name means it has unsaved changes. Closing it asks first.
+
+## Editing
+
+- **Edit** (or <kbd>Ctrl</kbd> <kbd>E</kbd>) opens the editor on the left of the preview, for the current tab only;
+  each tab remembers whether its editor is open. Files open in the preview; new documents open with the editor.
+  On a narrow screen there's room for one of them, so **Edit** switches between the editor and the preview.
+- The preview follows your typing, a moment after you stop.
+- **Toolbar**: headings, bold, italic, strikethrough, inline code, bulleted, numbered and task lists, code blocks,
+  quotes, callouts, links, tables, horizontal rules, Mermaid diagrams and math. A button works on the selected text
+  or lines, and a second click undoes the formatting where it can. <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes it too.
+- **Lists**: <kbd>Enter</kbd> starts the next item (numbers count on, checkboxes start empty), and <kbd>Enter</kbd>
+  on an empty item ends the list. Quotes continue the same way.
+- **Saving**: <kbd>Ctrl</kbd> <kbd>S</kbd> or the **Save** button writes a file you opened back to disk; the first time,
+  the browser asks for permission. A new document asks where to save it. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd>
+  saves under a new name. Files are only written when you save, never automatically, and keep their line endings.
+- **New documents** live in the app until you save them as a file: they're kept automatically and come back
+  next time.
+- **Changed on disk**: a file without unsaved changes reloads by itself. If you have unsaved edits, a bar asks
+  whether to load the version on disk or keep your edits.
+- **Scroll sync**: the editor and the preview scroll together; whichever one you scroll leads. *Proportional* keeps
+  them at the same fraction of the document; *by headings* lines up each heading with its rendered version, which
+  is more accurate with diagrams and images. The choice is at the bottom of the editor.
+- **Status line**: words and characters in the document, and in the selection when there is one; spellcheck on or
+  off and its language (Hungarian or English), remembered for each document.
+- The editor's text size follows the **Text** size setting.
 
 ## Reading
 
-- **Auto-refresh**: when you save an open file in your editor, the viewer updates within a second and keeps your
-  place.
+- **Auto-refresh**: when an open file is saved by another program, the preview updates within a second and keeps
+  your place.
 - **Contents** sidebar: lists the document's headings, highlights the section you're reading, and scrolls smoothly
   to the one you click. The **Contents** button shows or hides it.
 - **Reading progress**: a thin bar at the top of the document and a percentage in the header show how far you've
@@ -64,6 +91,12 @@ On a Mac, use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
 | Shortcut | Action | Installed app only |
 |:---------|:-------|:------------------:|
 | <kbd>Ctrl</kbd> <kbd>O</kbd> | Open files | |
+| <kbd>Ctrl</kbd> <kbd>E</kbd> | Show or hide the editor | |
+| <kbd>Ctrl</kbd> <kbd>S</kbd> | Save | |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Save as | |
+| <kbd>Ctrl</kbd> <kbd>B</kbd> / <kbd>Ctrl</kbd> <kbd>I</kbd> in the editor | Bold / italic | |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd> <kbd>Tab</kbd> in the editor | Indent / outdent (the selected lines, or a list item) | |
+| <kbd>Esc</kbd>, then <kbd>Tab</kbd>, in the editor | Move on from the editor (<kbd>Tab</kbd> alone indents) | |
 | <kbd>Ctrl</kbd> <kbd>W</kbd> | Close the current document (closes the window when none is open) | ✓ |
 | <kbd>Ctrl</kbd> <kbd>Tab</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Tab</kbd> | Next / previous tab | ✓ |
 | <kbd>Ctrl</kbd> <kbd>PgDn</kbd> / <kbd>Ctrl</kbd> <kbd>PgUp</kbd> | Next / previous tab | ✓ |
@@ -82,15 +115,17 @@ In a normal browser tab, the shortcuts marked ✓ keep their usual browser meani
 
 ## Browser support
 
-- Auto-refresh, recent files, reconnecting and opening from the file manager need **Chrome or Edge**. Other
-  browsers show a static copy of each file, and reopened tabs show the copy saved last time.
-- Relative links and images (like `img/photo.png`) don't load, because the viewer is only given the file's
+- Auto-refresh, saving back to the file, recent files, reconnecting and opening from the file manager need
+  **Chrome or Edge**. Other browsers show a static copy of each file, reopened tabs show the copy saved last time,
+  and saving downloads the document as a new file.
+- Relative links and images (like `img/photo.png`) don't load, because the app is only given the file's
   contents, not its folder. Images from the web work.
-- On narrow screens, such as phones, the Contents sidebar and the full-width button are hidden.
+- On narrow screens, such as phones, the Contents sidebar and the full-width button are hidden, and the editor and
+  the preview take turns.
 
 # Formatting examples
 
-Everything below shows how each kind of Markdown formatting looks in the viewer. The block at the very top of this
+Everything below shows how each kind of Markdown formatting looks in the preview. The block at the very top of this
 file is **front matter**: it appears as the collapsed *Properties* line above the welcome heading.
 
 ## Text
@@ -119,7 +154,7 @@ Typographic characters pass through as typed: “quotes”, ‘apostrophes’, e
 - Link within this document: [jump to Tables](#tables)
 - Reference-style link: [marked][marked-ref]
 
-[marked-ref]: https://marked.js.org "marked, the Markdown parser this viewer uses"
+[marked-ref]: https://marked.js.org "marked, the Markdown parser this app uses"
 
 ### Images
 
