@@ -16,7 +16,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" alt="Markdown Editor showing its about page, with tabs, the Contents sidebar, callouts and a highlighted code block">
+  <img src="docs/screenshot-light.png" alt="Markdown Editor with its about page open in the editor next to the preview, with tabs, the formatting bar, the Contents sidebar and callouts">
 </picture>
 
 ## Why
