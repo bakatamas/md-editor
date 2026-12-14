@@ -1551,6 +1551,7 @@ function applyEditor() {
   else if (on && paneWasHidden) requestAnimationFrame(() => { if (editorTab === tab) editor.scrollTop = tab.editorScroll || 0; });
   editorPane.hidden = !on;
   toolbar.hidden = !on;
+  statusEl.hidden = !on;
   layoutEl.classList.toggle('editing', on);
   // Narrow layout: the preview is back after being hidden by the editor, so its position is too
   if (tab && previewWasHidden && previewShown()) scroller.scrollTop = tab.scrollTop || 0;
@@ -1564,7 +1565,8 @@ function toggleEditing(fromKeyboard) {
   applyEditor();
   saveSession();
   if (active.editing) editor.focus({ preventScroll: true });
-  else if (fromKeyboard || document.activeElement === document.body || editorPane.contains(document.activeElement)) {
+  else if (fromKeyboard || document.activeElement === document.body || editorPane.contains(document.activeElement)
+    || statusEl.contains(document.activeElement)) {
     scroller.focus({ preventScroll: true });
   }
   scheduleSync();
@@ -1937,6 +1939,7 @@ function heading(level) {
 }
 
 const toolbar = $('editor-toolbar');
+const statusEl = $('editor-status');
 // Keep the focus (and the selection) in the textarea when a toolbar button is clicked
 toolbar.addEventListener('mousedown', (e) => { if (e.target.closest('.tb')) e.preventDefault(); });
 toolbar.addEventListener('click', (e) => {

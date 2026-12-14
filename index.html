@@ -126,18 +126,6 @@
     <nav id="toc" class="toc" aria-label="Table of contents"></nav>
     <section id="editor-pane" class="editor-pane" aria-label="Editor" hidden>
       <textarea id="editor" class="editor" aria-label="Markdown source" autocomplete="off" autocapitalize="off"></textarea>
-      <div class="editor-status">
-        <span id="editor-counts" class="editor-counts" aria-live="off"></span>
-        <button id="spell-btn" class="btn small" type="button" aria-pressed="true" title="Spellcheck for this document">Spelling</button>
-        <select id="spell-lang" class="btn select small" aria-label="Spellcheck language" title="Spellcheck language for this document">
-          <option value="hu">HU</option>
-          <option value="en">EN</option>
-        </select>
-        <select id="sync-mode" class="btn select small" aria-label="Scroll sync" title="How the editor and the preview scroll together">
-          <option value="heading">Sync: by content</option>
-          <option value="proportional">Sync: proportional</option>
-        </select>
-      </div>
     </section>
     <main id="scroller" class="scroller" role="tabpanel" aria-label="Document" tabindex="-1">
       <div id="progress" class="progress" aria-hidden="true" hidden><div id="progress-fill" class="progress-fill"></div></div>
@@ -153,6 +141,20 @@
         </div>
       </article>
     </main>
+  </div>
+
+  <!-- Status line: across the whole window, under both panes, while the editor is shown -->
+  <div id="editor-status" class="editor-status" hidden>
+    <span id="editor-counts" class="editor-counts" aria-live="off"></span>
+    <button id="spell-btn" class="btn small" type="button" aria-pressed="true" title="Spellcheck for this document">Spelling</button>
+    <select id="spell-lang" class="btn select small" aria-label="Spellcheck language" title="Spellcheck language for this document">
+      <option value="hu">HU</option>
+      <option value="en">EN</option>
+    </select>
+    <select id="sync-mode" class="btn select small" aria-label="Scroll sync" title="How the editor and the preview scroll together">
+      <option value="heading">Sync: by content</option>
+      <option value="proportional">Sync: proportional</option>
+    </select>
   </div>
 
   <div id="drop" class="drop" hidden>Drop to open</div>
