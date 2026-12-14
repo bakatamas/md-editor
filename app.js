@@ -24,8 +24,8 @@ const editor = $('editor');
 const emptyHtml = content.innerHTML;
 
 // Open documents. Each tab: { id, name, text, handle, lastModified, size, scrollTop, unavailable, needsPermission,
-// plus the editor's: editing, untitled, dirty, baseText, conflict, diskModified, crlf, spellcheck, lang, editorScroll,
-// selStart, selEnd }.
+// builtin, plus the editor's: editing, untitled, dirty, baseText, crlf, spellcheck, lang, editorScroll, selStart,
+// selEnd, aboutEdited (all saved with the session), and conflict, diskModified, saving, history (not saved) }.
 // `handle` is a FileSystemFileHandle, only where supported (Chrome/Edge); without it a tab can't auto-refresh.
 // `needsPermission`: restored after a reload, the browser wants a click before reading the file again.
 // `text` always has \n line ends (a textarea can't hold \r\n); `crlf` puts them back when saving.
@@ -70,7 +70,7 @@ themeSelect.addEventListener('change', () => {
   theme = themeSelect.value;
   try { localStorage.setItem('mde-theme', theme); } catch (e) { /* storage unavailable */ }
   applyTheme();
-  if (active) render(active.text, scroller.scrollTop); // Mermaid needs re-rendering for its theme
+  if (active) render(active.text, previewTop()); // Mermaid needs re-rendering for its theme
   if (themeByPointer) focusDocument();
   themeByPointer = false;
 });
@@ -314,10 +314,18 @@ function scrollToAnchor(e) {
   if (!target || !content.contains(target)) return;
   e.preventDefault();
   leader = scroller; // the preview moves, so an open editor follows it (scroll sync)
+  lastUserScroll = performance.now();
   target.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
   if (e.detail) focusDocument(); // a clicked TOC link would otherwise keep focus in the sidebar
 }
 toc.addEventListener('click', scrollToAnchor);
+
+// When the user last scrolled the document themselves. A Mermaid render that finishes later (its download
+// can take seconds) only puts the old position back if they haven't.
+let lastUserScroll = 0;
+for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
+  scroller.addEventListener(type, () => { lastUserScroll = performance.now(); }, { passive: true });
+}
 content.addEventListener('click', scrollToAnchor);
 
 /* ---------- Rendering ---------- */
@@ -343,13 +351,20 @@ function headingText(h) {
   return clone.textContent;
 }
 
+// Ids are unique and never one of the app's own (#notice, #toc, …): a heading "Notice" would otherwise
+// send its TOC link to the hidden notice bar. An id written in the document's own HTML is kept when free.
 function addHeadingIds() {
-  const used = new Map();
+  const appId = (id) => { const el = document.getElementById(id); return !!el && !content.contains(el); };
+  const used = new Set();
   for (const h of docHeadings('h1, h2, h3, h4, h5, h6')) {
-    const base = slugify(headingText(h));
-    const n = used.get(base) || 0;
-    used.set(base, n + 1);
-    h.id = n ? `${base}-${n}` : base;
+    let id = h.getAttribute('id');
+    if (!id || used.has(id) || appId(id)) {
+      const base = slugify(headingText(h));
+      id = base;
+      for (let n = 1; used.has(id) || appId(id); n++) id = `${base}-${n}`;
+    }
+    used.add(id);
+    h.id = id;
   }
 }
 
@@ -606,6 +621,7 @@ function placeDiagram(el, svg) {
 }
 
 async function renderMermaid(blocks, scrollTop, gen) {
+  const started = performance.now();
   let mermaid;
   try {
     mermaid = await loadMermaid();
@@ -630,7 +646,7 @@ async function renderMermaid(blocks, scrollTop, gen) {
   }
   // Diagrams change the page height, so restore the position once they're in
   if (gen === renderGen) {
-    scroller.scrollTop = scrollTop;
+    if (lastUserScroll < started) scroller.scrollTop = scrollTop;
     updateCurrentSection();
     previewChanged();
   }
@@ -640,10 +656,10 @@ function render(text, scrollTop) {
   const gen = ++renderGen;
   const { meta, body } = splitFrontMatter(text);
   const loading = loadNeededExtensions(body);
-  if (loading) loading.then(() => { if (gen === renderGen) render(text, scroller.scrollTop); }, (e) => console.warn(e));
+  if (loading) loading.then(() => { if (gen === renderGen) render(text, previewTop()); }, (e) => console.warn(e));
 
   const html = marked.parse(body, { gfm: true });
-  content.innerHTML = DOMPurify.sanitize(html);
+  content.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ['style'] }); // a <style> would restyle the app
   if (meta) content.prepend(frontMatterElement(meta));
 
   styleAlerts();
@@ -671,8 +687,10 @@ function render(text, scrollTop) {
     }
   }
 
+  // Every link but in-page ones opens a new window, so following one never replaces the app (an installed
+  // app has no Back button). Relative links can't resolve against the file's folder anyway.
   for (const a of content.querySelectorAll('a[href]')) {
-    if (/^https?:/i.test(a.getAttribute('href'))) {
+    if (!/^(#|mailto:|tel:)/i.test(a.getAttribute('href'))) {
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
     }
@@ -849,9 +867,14 @@ function updateTitle() {
   document.title = active ? active.name + ' – Markdown Editor' : 'Markdown Editor';
 }
 
+// The preview's scroll position. In the narrow layout the editor hides the preview (display: none, which
+// reads as 0), and then the tab's saved position stands in for it.
+const previewShown = () => scroller.offsetParent !== null;
+const previewTop = () => (previewShown() || !active ? scroller.scrollTop : active.scrollTop || 0);
+
 function activate(tab) {
   if (active === tab) return;
-  if (active) active.scrollTop = scroller.scrollTop;
+  if (active && previewShown()) active.scrollTop = scroller.scrollTop;
   saveEditorState();
   active = tab;
   clearTimeout(renderTimer);
@@ -911,7 +934,7 @@ async function openFile(file, handle) {
       setTabText(tab, text);
       tab.lastModified = file.lastModified;
       tab.size = file.size;
-      if (tab === active) render(tab.text, scroller.scrollTop);
+      if (tab === active) render(tab.text, previewTop());
     }
     tab.unavailable = false;
     if (handle) { tab.handle = handle; tab.needsPermission = false; }
@@ -942,7 +965,9 @@ async function openPicker(fromPointer) {
         types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.mdown', '.mkd'], 'text/plain': ['.txt'] } }],
         excludeAcceptAllOption: false,
       });
-      for (const h of handles) await openWithHandle(h);
+      for (const h of handles) {
+        try { await openWithHandle(h); } catch (err) { console.warn(err); }
+      }
       focusDocument();
     } catch (e) {
       if (e.name !== 'AbortError') console.error(e);
@@ -1031,10 +1056,14 @@ window.addEventListener('dragleave', () => {
 });
 // Only file drags are taken over: text dragged within or into the editor keeps the browser's default.
 // Files dropped on the editor open as tabs, like anywhere else.
+// Anything else dropped outside the editor is refused, or a dropped link would navigate the app away.
 const isFileDrag = (e) => e.dataTransfer && e.dataTransfer.types.includes('Files');
-window.addEventListener('dragover', (e) => { if (isFileDrag(e)) e.preventDefault(); });
+window.addEventListener('dragover', (e) => { if (isFileDrag(e) || e.target !== editor) e.preventDefault(); });
 window.addEventListener('drop', async (e) => {
-  if (!isFileDrag(e)) return;
+  if (!isFileDrag(e)) {
+    if (e.target !== editor) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   dragDepth = 0;
   dropEl.hidden = true;
@@ -1049,7 +1078,7 @@ window.addEventListener('drop', async (e) => {
       if (handle && handle.kind === 'file') await openWithHandle(handle);
       else if (file && !handle) await openFile(file, null); // a dropped folder has a handle of kind 'directory'
     } catch (err) {
-      if (file) await openFile(file, null);
+      try { if (file) await openFile(file, null); } catch (err2) { console.warn(err2); }
     }
   }
   focusDocument();
@@ -1086,11 +1115,18 @@ async function checkForChanges() {
           tab.diskModified = file.lastModified;
         }
       } else {
-        tab.lastModified = file.lastModified;
-        tab.size = file.size;
-        setTabText(tab, await file.text());
-        if (tab === active) render(tab.text, scroller.scrollTop);
-        saveSession();
+        const text = await file.text();
+        if (tab.dirty) {
+          // Typed into while the file was being read
+          tab.conflict = true;
+          tab.diskModified = file.lastModified;
+        } else {
+          tab.lastModified = file.lastModified;
+          tab.size = file.size;
+          setTabText(tab, text);
+          if (tab === active) render(tab.text, previewTop());
+          saveSession();
+        }
       }
     }
     if (tab.unavailable) { tab.unavailable = false; renderTabs(); }
@@ -1158,7 +1194,7 @@ function saveSession() {
 function saveNow() {
   clearTimeout(saveTimer);
   if (restoring) return;
-  if (active) active.scrollTop = scroller.scrollTop;
+  if (active && previewShown()) active.scrollTop = scroller.scrollTop;
   saveEditorState();
   const data = {
     active: tabs.indexOf(active),
@@ -1182,7 +1218,18 @@ async function restoreSession() {
   }
   const restored = data.tabs.map((t) => ({ ...t, id: ++tabCounter, handle: t.handle || null, unavailable: false,
     needsPermission: false, conflict: false, saving: false }));
-  tabs.unshift(...restored); // in case files were opened while this was loading
+  // Files may have been opened while this was loading: a restored copy of one of those is dropped,
+  // unless it holds unsaved edits
+  const opened = tabs.filter((t) => t.handle);
+  const kept = [];
+  for (const t of restored) {
+    let dup = false;
+    for (const o of t.handle && !t.dirty ? opened : []) {
+      try { if (await o.handle.isSameEntry(t.handle)) dup = true; } catch (e) { /* ignore */ }
+    }
+    if (!dup) kept.push(t);
+  }
+  tabs.unshift(...kept);
   if (!active) activate(restored[data.active] || restored[0]);
   else { renderTabs(); saveSession(); }
 }
@@ -1197,7 +1244,7 @@ function isFirstVisit(session) {
   try {
     if (localStorage.getItem('mde-seen')) return false;
     localStorage.setItem('mde-seen', '1');
-    if (['mde-theme', 'mde-toc', 'mde-wide', 'mde-zoom', 'mde-scale'].some((k) => localStorage.getItem(k) !== null)) return false;
+    if (['mde-theme', 'mde-toc', 'mde-wide', 'mde-zoom', 'mde-scale', 'mde-fm', 'mde-sync'].some((k) => localStorage.getItem(k) !== null)) return false;
   } catch (e) {
     return false; // without storage it would reappear on every visit
   }
@@ -1217,7 +1264,13 @@ async function fetchAbout() {
   return res.text();
 }
 
-async function openAbout() {
+let aboutLoading = null;
+function openAbout() {
+  if (!aboutLoading) aboutLoading = openAboutNow().finally(() => { aboutLoading = null; });
+  return aboutLoading;
+}
+
+async function openAboutNow() {
   try {
     const tab = tabs.find(isAboutTab);
     const text = tab && tab.aboutEdited ? null : await fetchAbout();
@@ -1225,7 +1278,7 @@ async function openAbout() {
       if (text !== null && tab.text !== text.replace(/\r\n?/g, '\n')) {
         setTabText(tab, text);
         tab.size = text.length;
-        if (tab === active) render(tab.text, scroller.scrollTop);
+        if (tab === active) render(tab.text, previewTop());
       }
       activate(tab);
       saveSession();
@@ -1284,9 +1337,11 @@ async function addRecentNow(handle) {
 }
 
 function removeRecent(entry) {
-  recent = recent.filter((r) => r !== entry);
-  saveRecent();
-  renderRecent();
+  recentQueue = recentQueue.then(() => {
+    recent = recent.filter((r) => r !== entry);
+    saveRecent();
+    renderRecent();
+  }).catch((e) => console.warn(e));
 }
 
 function formatOpened(ms) {
@@ -1385,7 +1440,7 @@ function setEditorValue(text) {
 }
 
 function saveEditorState() {
-  if (!editorTab) return;
+  if (!editorTab || editorPane.hidden) return; // a hidden textarea's scrollTop reads as 0
   editorTab.editorScroll = editor.scrollTop;
   editorTab.selStart = editor.selectionStart;
   editorTab.selEnd = editor.selectionEnd;
@@ -1407,17 +1462,24 @@ function loadEditor(tab) {
 function applyEditor() {
   const tab = active;
   const on = !!(tab && tab.editing);
+  const paneWasHidden = editorPane.hidden;
+  if (!paneWasHidden) saveEditorState(); // about to be hidden or reloaded: its scroll position still reads true
+  const previewWasHidden = !previewShown();
   editBtn.hidden = !tab;
   editBtn.setAttribute('aria-pressed', String(on));
   if (on && editorTab !== tab) loadEditor(tab);
+  else if (on && paneWasHidden) requestAnimationFrame(() => { if (editorTab === tab) editor.scrollTop = tab.editorScroll || 0; });
   editorPane.hidden = !on;
   toolbar.hidden = !on;
   layoutEl.classList.toggle('editing', on);
+  // Narrow layout: the preview is back after being hidden by the editor, so its position is too
+  if (tab && previewWasHidden && previewShown()) scroller.scrollTop = tab.scrollTop || 0;
   if (on) { updateCounts(); markAnchorsStale(); }
 }
 
 function toggleEditing(fromKeyboard) {
   if (!active) return;
+  if (previewShown()) active.scrollTop = scroller.scrollTop; // the narrow layout is about to hide the preview
   active.editing = !active.editing;
   applyEditor();
   saveSession();
@@ -1461,7 +1523,7 @@ editor.addEventListener('input', () => {
   updateDirty(tab);
   editorTextChanged();
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(() => { if (active === tab) render(tab.text, scroller.scrollTop); }, RENDER_DELAY);
+  renderTimer = setTimeout(() => { if (active === tab) render(tab.text, previewTop()); }, RENDER_DELAY);
   saveSession();
 });
 
@@ -1526,6 +1588,8 @@ editor.addEventListener('beforeinput', (e) => {
   }
   if (applyingHistory || replacing) return;
   const type = e.inputType;
+  const { selectionStart: s0, selectionEnd: s1 } = editor;
+  if (s0 === s1 && ((/Backward/.test(type) && s0 === 0) || (/Forward/.test(type) && s0 === editor.value.length))) return;
   const kind = type === 'insertText' || type === 'insertCompositionText' ? 'type' : type.startsWith('delete') && !/ByDrag|ByCut/.test(type) ? 'delete' : 'other';
   recordChange(kind);
   // A space or line end closes the word: the next one is a new step
@@ -1669,12 +1733,17 @@ function wrap(before, after = before, placeholder = 'text') {
   const s = editor.selectionStart;
   const e = editor.selectionEnd;
   const sel = v.slice(s, e);
-  if (sel.length >= before.length + after.length && sel.startsWith(before) && sel.endsWith(after)) {
+  // A one-character marker (*, $) mustn't be taken for half of a doubled one (**, $$): ***x*** is fine
+  const single = before.length === 1 && before === after;
+  const tripled = (t) => t === before.repeat(3);
+  if (sel.length >= before.length + after.length && sel.startsWith(before) && sel.endsWith(after)
+      && !(single && sel[1] === before && !tripled(sel.slice(0, 3)))) {
     const inner = sel.slice(before.length, sel.length - after.length);
     replaceRange(s, e, inner, 0, inner.length);
     return;
   }
-  if (sel && v.slice(s - before.length, s) === before && v.slice(e, e + after.length) === after) {
+  if (sel && v.slice(s - before.length, s) === before && v.slice(e, e + after.length) === after
+      && !(single && v[s - 2] === before && !tripled(v.slice(s - 3, s)))) {
     replaceRange(s - before.length, e + after.length, sel, 0, sel.length);
     return;
   }
@@ -1785,6 +1854,20 @@ toolbar.addEventListener('click', (e) => {
   COMMANDS[b.dataset.cmd]();
 });
 $('save-btn').addEventListener('click', () => { if (active) saveTab(active, false); });
+const toolbarButtons = [...toolbar.querySelectorAll('button')];
+toolbarButtons.forEach((b, i) => { b.tabIndex = i ? -1 : 0; });
+toolbar.addEventListener('keydown', (e) => {
+  const i = toolbarButtons.indexOf(document.activeElement);
+  if (i < 0) return;
+  const n = toolbarButtons.length;
+  const j = { ArrowRight: i + 1, ArrowLeft: i - 1 + n, Home: 0, End: n - 1 }[e.key];
+  if (j === undefined) return;
+  e.preventDefault();
+  toolbarButtons[i].tabIndex = -1;
+  const next = toolbarButtons[j % n];
+  next.tabIndex = 0;
+  next.focus();
+});
 
 /* Editing keys: Enter continues lists and quotes, Tab / Shift+Tab indent, Ctrl+B / Ctrl+I.
    Tab normally stays in the editor; Esc then Tab moves focus on, for keyboard users. */
@@ -1834,14 +1917,26 @@ function indent(out) {
 
 // Enter in a list item starts the next item (numbered lists count on, checkboxes start empty), and in a
 // quote the next quoted line. On an empty item it ends the list: the marker goes, the line stays.
+// Whether `pos` is inside a fenced code block (``` or ~~~), counting the fences before it
+function inCodeBlock(v, pos) {
+  let fence = null;
+  for (const l of v.slice(0, pos).split('\n')) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+    if (!f) continue;
+    if (!fence) fence = f[1];
+    else if (f[1][0] === fence[0] && f[1].length >= fence.length && !l.slice(f[0].length).trim()) fence = null;
+  }
+  return !!fence;
+}
+
 function continueList() {
   const v = editor.value;
   const s = editor.selectionStart;
   if (s !== editor.selectionEnd) return false;
   const lineStart = v.lastIndexOf('\n', s - 1) + 1;
   const line = v.slice(lineStart, s);
-  const m = /^(\s*)((?:[-*+]|(\d+)([.)]))\s+(?:\[[ xX]\]\s+)?|>\s?)/.exec(line);
-  if (!m) return false;
+  const m = /^(\s*)((?:[-*+]|(\d+)([.)]))\s+(?:\[[ xX]\]\s+)?|(?:>\s?)+)/.exec(line);
+  if (!m || inCodeBlock(v, lineStart)) return false;
   let lineEnd = v.indexOf('\n', s);
   if (lineEnd < 0) lineEnd = v.length;
   if (line.length === m[0].length && !v.slice(s, lineEnd).trim()) {
@@ -1850,7 +1945,7 @@ function continueList() {
   }
   let marker = m[2].replace(/\[[xX]\]/, '[ ]');
   if (m[3]) marker = marker.replace(/^\d+/, String(+m[3] + 1));
-  if (marker.startsWith('>')) marker = '> ';
+  if (marker.startsWith('>')) marker = marker.replace(/\s+/g, ' ').trimEnd().replace(/>(?=>)/g, '> ') + ' ';
   replaceRange(s, s, '\n' + m[1] + marker);
   return true;
 }
@@ -1967,7 +2062,7 @@ $('about-restore').addEventListener('click', async () => {
   setTabText(tab, text);
   tab.size = text.length;
   tab.aboutEdited = false;
-  render(tab.text, scroller.scrollTop);
+  render(tab.text, previewTop());
   updateNotice();
   renderTabs();
   saveSession();
@@ -1982,8 +2077,9 @@ $('conflict-reload').addEventListener('click', async () => {
     const file = await tab.handle.getFile();
     tab.lastModified = file.lastModified;
     tab.size = file.size;
+    undoHistory(tab); // so it can be undone even before anything was typed since the session was restored
     setTabText(tab, await file.text());
-    render(tab.text, scroller.scrollTop);
+    render(tab.text, previewTop());
   } catch (e) {
     toast('Could not read ' + tab.name);
   }
@@ -1992,15 +2088,23 @@ $('conflict-reload').addEventListener('click', async () => {
   saveSession();
   focusDocument();
 });
-$('conflict-keep').addEventListener('click', () => {
+$('conflict-keep').addEventListener('click', async () => {
   const tab = active;
   if (!tab) return;
-  // From now on the disk version is the one the edits replace; saving won't ask about it again
+  // From now on the disk version is the one the edits replace: saving won't ask about it again, and undoing
+  // the edits back to it is what counts as unchanged
   tab.lastModified = tab.diskModified;
   tab.conflict = false;
   updateNotice();
   saveSession();
   focusDocument();
+  try {
+    const file = await tab.handle.getFile();
+    if (file.lastModified !== tab.lastModified) return;
+    tab.baseText = (await file.text()).replace(/\r\n?/g, '\n');
+    updateDirty(tab);
+    saveSession();
+  } catch (e) { /* the polling will notice */ }
 });
 
 // Closing the window with unsaved edits. They'd survive in the session, but the file on disk is still the old one.
@@ -2042,7 +2146,7 @@ function scheduleSync() {
 }
 
 // Both panes on screen (not in the narrow layout, where only one of them is)
-const bothShown = () => editorShown() && scroller.offsetParent !== null;
+const bothShown = () => editorShown() && previewShown();
 
 function syncNow() {
   if (!bothShown()) return;
